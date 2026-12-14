@@ -1,301 +1,134 @@
-# 🚀 QuantumEdge — AWS EC2 Free Tier Deployment Guide
+# QuantumEdge deployment on Amazon Linux 2023
 
-Complete step-by-step guide to deploy QuantumEdge on an AWS EC2 free tier instance with a free public DNS.
+This guide deploys QuantumEdge to Amazon EC2 on **Amazon Linux 2023** and serves it at **https://quantumedge.duckdns.org/**. The project uses MongoDB Atlas; there is no MongoDB container to install.
 
----
+## 1. Prepare the EC2 instance and DNS
 
-## 📋 Prerequisites
+Launch an Amazon Linux 2023 instance. Use an x86_64 instance with at least 4 GiB of RAM; 8 GiB is recommended for building all services on the instance. Add swap if the build host has limited memory. Attach an Elastic IP so the address remains stable, then set the DuckDNS `quantumedge` IPv4 record to that address. Confirm that `quantumedge.duckdns.org` resolves to the instance before requesting the TLS certificate.
 
-- AWS account (free tier eligible)
-- Your GitHub repo: `https://github.com/Ashutosh-kumar-06/QuantumEdge.git`
+Configure the instance security group:
 
----
+| Protocol | Port | Source | Purpose |
+|---|---:|---|---|
+| TCP | 22 | Your IP | SSH administration |
+| TCP | 80 | `0.0.0.0/0` | HTTP and Let's Encrypt validation |
+| TCP | 443 | `0.0.0.0/0` | HTTPS application traffic |
+| TCP and UDP | 3478 | `0.0.0.0/0` | WebRTC TURN/STUN |
+| UDP | 49152-49252 | `0.0.0.0/0` | WebRTC media relay range |
 
-## Step 1: Launch EC2 Instance
+Do not expose ports 4000 or 5173 publicly. Nginx serves the frontend and proxies API and WebSocket traffic.
 
-1. Go to **AWS Console** → **EC2** → **Launch Instance**
-2. Configure:
+## 2. Connect and clone the repository
 
-| Setting | Value |
-|---|---|
-| **Name** | `QuantumEdge` |
-| **AMI** | Ubuntu Server 24.04 LTS (Free tier eligible) |
-| **Instance type** | `t2.micro` (Free tier — 1 vCPU, 1 GB RAM) |
-| **Key pair** | Create new → Download `.pem` file → Save it safely |
-| **Storage** | Change to **30 GB** gp3 (free tier allows up to 30 GB) |
-
-3. **Network settings** → Click **Edit** → Add these Security Group rules:
-
-| Type | Port | Source | Purpose |
-|---|---|---|---|
-| SSH | 22 | My IP | Terminal access |
-| HTTP | 80 | 0.0.0.0/0 | Web traffic |
-| HTTPS | 443 | 0.0.0.0/0 | Secure web traffic |
-| Custom TCP | 5173 | 0.0.0.0/0 | Vite dev (temporary) |
-| Custom TCP | 4000 | 0.0.0.0/0 | API Gateway |
-
-4. Click **Launch Instance**
-
----
-
-## Step 2: Connect to Your EC2
+From a local terminal, connect as the Amazon Linux default user:
 
 ```bash
-# On your local machine (Windows PowerShell)
-# First, fix key file permissions
-icacls "C:\path\to\your-key.pem" /inheritance:r /grant:r "%USERNAME%:(R)"
-
-# SSH into the instance (replace with your EC2 Public IP)
-ssh -i "C:\path\to\your-key.pem" ubuntu@<YOUR-EC2-PUBLIC-IP>
+ssh -i /path/to/key.pem ec2-user@<EC2_PUBLIC_IP>
 ```
 
----
-
-## Step 3: Install Docker & Docker Compose on EC2
-
-Run these commands one by one after SSH-ing in:
+On the instance:
 
 ```bash
-# Update system packages
-sudo apt update && sudo apt upgrade -y
-
-# Install Docker
-sudo apt install -y docker.io docker-compose-v2
-
-# Add your user to the docker group (so you don't need sudo)
-sudo usermod -aG docker ubuntu
-
-# Apply group change (or logout and login again)
-newgrp docker
-
-# Verify Docker is working
-docker --version
-docker compose version
-```
-
----
-
-## Step 4: Clone & Deploy QuantumEdge
-
-```bash
-# Clone the repository
 git clone https://github.com/Ashutosh-kumar-06/QuantumEdge.git
 cd QuantumEdge
-
-# Update the API URL to point to your EC2 public IP
-# Replace <YOUR-EC2-PUBLIC-IP> with the actual IP
-sed -i "s|VITE_API_URL=http://localhost:4000|VITE_API_URL=http://<YOUR-EC2-PUBLIC-IP>:4000|g" docker-compose.yml
-
-# Build and start all services (this will take 5-10 minutes on first run)
-docker compose up -d --build
-
-# Seed the database with course content
-docker compose exec api-gateway node seed.js
-
-# Check all containers are running
-docker compose ps
+bash setup-ec2.sh
 ```
 
-> [!IMPORTANT]
-> The `t2.micro` has only 1 GB RAM. If the build fails due to memory, create a temporary swap file:
-> ```bash
-> sudo fallocate -l 2G /swapfile
-> sudo chmod 600 /swapfile
-> sudo mkswap /swapfile
-> sudo swapon /swapfile
-> echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-> ```
-> Then re-run `docker compose up -d --build`.
+The script installs Docker and the Docker Compose CLI plugin. On its first run, it creates `.env` from `.env.example` and stops so you can configure it. It targets Amazon Linux 2023 and supports both x86_64 and aarch64.
 
----
+## 3. Configure the single root `.env`
 
-## Step 5: Verify Deployment
-
-After all containers are up, test in your browser:
-
-| URL | What it shows |
-|---|---|
-| `http://<YOUR-EC2-PUBLIC-IP>:5173` | QuantumEdge Frontend |
-| `http://<YOUR-EC2-PUBLIC-IP>:4000/api/curriculum` | API response (JSON) |
-
----
-
-## Step 6: Get a Free Public DNS Name
-
-Since you want a free domain, here are the best options:
-
-### Option A: Duck DNS (Recommended — completely free, no signup hassle)
-
-1. Go to [https://www.duckdns.org](https://www.duckdns.org)
-2. Sign in with your GitHub account
-3. Create a subdomain, e.g., `quantumedge` → you'll get `quantumedge.duckdns.org`
-4. Set the IP to your EC2 Public IP
-5. On your EC2, set up auto-update (in case IP changes):
+Edit the root environment file:
 
 ```bash
-# Create a cron job to update DuckDNS every 5 minutes
-mkdir -p ~/duckdns
-cat > ~/duckdns/duck.sh << 'EOF'
+nano .env
+chmod 600 .env
+```
+
+Set the following production values:
+
+- `MONGO_URI`: your MongoDB Atlas connection string, including the production database name. Add the EC2 public IP or Elastic IP to Atlas Network Access.
+- `FIREBASE_PROJECT_ID` and `FIREBASE_SERVICE_ACCOUNT`: server-side Firebase Admin credentials. Store the service account JSON as a single-line JSON value.
+- All `VITE_FIREBASE_*` values: Firebase web app configuration. Add `quantumedge.duckdns.org` to Firebase Authentication's authorized domains.
+- `ALLOWED_ORIGINS=https://quantumedge.duckdns.org`
+- `VITE_API_URL=` (leave empty). The frontend will use the same HTTPS origin, and Nginx routes API and WebSocket requests.
+- `RABBITMQ_USER`, `RABBITMQ_PASSWORD`, `TURN_USERNAME`, and `TURN_PASSWORD`: set unique, strong values. Make `RABBITMQ_URL` match the RabbitMQ username and password.
+- Optional service keys such as `GEMINI_API_KEY`, `OPENAI_API_KEY`, `RAZORPAY_*`, and `RESEND_API_KEY` only when those features are enabled.
+
+Keep `.env` private and do not commit it. The frontend's `VITE_*` values are embedded in the built browser bundle; never put server secrets in `VITE_*` variables.
+
+## 4. Issue the HTTPS certificate
+
+The Compose Nginx service expects the certificate files to exist before it starts. Ensure the security group allows inbound TCP port 80 and that DNS points to this instance. Install Certbot and request the certificate with standalone validation before starting the full stack:
+
+```bash
+sudo dnf install -y certbot
+sudo certbot certonly --standalone \
+  -d quantumedge.duckdns.org \
+  --email <YOUR_EMAIL> \
+  --agree-tos --no-eff-email
+```
+
+If an older QuantumEdge deployment already has Nginx bound to port 80, stop that Nginx service before running Certbot, then start the stack again afterward.
+
+## 5. Build and start QuantumEdge
+
+Run the setup script again from the repository directory:
+
+```bash
+bash setup-ec2.sh
+```
+
+It validates the Compose configuration, builds and starts the services, waits for the API health check, and seeds the curriculum in Atlas. Check the deployment:
+
+```bash
+sudo docker compose ps
+sudo docker compose logs --tail=100 api-gateway nginx
+```
+
+Open [https://quantumedge.duckdns.org/](https://quantumedge.duckdns.org/). To verify the API through the reverse proxy, open [https://quantumedge.duckdns.org/api/curriculum](https://quantumedge.duckdns.org/api/curriculum).
+
+## 6. Renew the TLS certificate
+
+Amazon Linux 2023 provides Certbot through DNF. Configure renewal hooks so the Nginx container releases port 80 during standalone validation and starts again after renewal. These commands assume the repository is at `/home/ec2-user/QuantumEdge`:
+
+```bash
+sudo mkdir -p /etc/letsencrypt/renewal-hooks/pre /etc/letsencrypt/renewal-hooks/post
+sudo tee /etc/letsencrypt/renewal-hooks/pre/stop-quantumedge-nginx.sh >/dev/null <<'EOF'
 #!/bin/bash
-echo url="https://www.duckdns.org/update?domains=quantumedge&token=YOUR_DUCKDNS_TOKEN&ip=" | curl -k -o ~/duckdns/duck.log -K -
+docker compose --project-directory /home/ec2-user/QuantumEdge -f /home/ec2-user/QuantumEdge/docker-compose.yml stop nginx || true
 EOF
-chmod +x ~/duckdns/duck.sh
-
-# Add to crontab
-(crontab -l 2>/dev/null; echo "*/5 * * * * ~/duckdns/duck.sh >/dev/null 2>&1") | crontab -
-```
-
-> Replace `quantumedge` with your chosen subdomain and `YOUR_DUCKDNS_TOKEN` with the token from duckdns.org.
-
-### Option B: No-IP (Free)
-
-1. Go to [https://www.noip.com](https://www.noip.com)
-2. Create free account → create a hostname like `quantumedge.ddns.net`
-3. Point it to your EC2 IP
-
-### Option C: AWS Elastic IP (free while attached)
-
-```bash
-# In AWS Console → EC2 → Elastic IPs → Allocate
-# Then Associate it with your EC2 instance
-# This gives you a static IP (free as long as it's attached to a running instance)
-```
-
----
-
-## Step 7: Set Up Nginx Reverse Proxy + Free SSL (HTTPS)
-
-This makes your site accessible on port 80/443 with your DuckDNS domain:
-
-```bash
-# Install Nginx and Certbot
-sudo apt install -y nginx certbot python3-certbot-nginx
-
-# Create Nginx config
-sudo tee /etc/nginx/sites-available/quantumedge << 'EOF'
-server {
-    listen 80;
-    server_name quantumedge.duckdns.org;
-
-    # Frontend
-    location / {
-        proxy_pass http://localhost:5173;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-
-    # API
-    location /api/ {
-        proxy_pass http://localhost:4000;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-    }
-}
+sudo tee /etc/letsencrypt/renewal-hooks/post/start-quantumedge-nginx.sh >/dev/null <<'EOF'
+#!/bin/bash
+docker compose --project-directory /home/ec2-user/QuantumEdge -f /home/ec2-user/QuantumEdge/docker-compose.yml up -d nginx || true
 EOF
-
-# Enable the site
-sudo ln -s /etc/nginx/sites-available/quantumedge /etc/nginx/sites-enabled/
-sudo rm /etc/nginx/sites-enabled/default
-sudo nginx -t
-sudo systemctl restart nginx
-
-# Get free SSL certificate from Let's Encrypt
-sudo certbot --nginx -d quantumedge.duckdns.org --non-interactive --agree-tos --email your-email@gmail.com
+sudo chmod 755 /etc/letsencrypt/renewal-hooks/pre/stop-quantumedge-nginx.sh /etc/letsencrypt/renewal-hooks/post/start-quantumedge-nginx.sh
+sudo systemctl enable --now certbot-renew.timer
 ```
 
-> [!NOTE]
-> Replace `quantumedge.duckdns.org` with your actual DuckDNS subdomain throughout.
+Test renewal with `sudo certbot renew --dry-run`. The pre-hook briefly stops the Nginx container during validation. Docker is enabled at boot, and the Compose services use restart policies, so the stack starts again after an instance reboot.
 
-After SSL is set up, update your docker-compose.yml to use the domain:
+## Useful operations
+
+Run these from the repository directory:
 
 ```bash
-cd ~/QuantumEdge
-sed -i "s|VITE_API_URL=http://<YOUR-EC2-PUBLIC-IP>:4000|VITE_API_URL=https://quantumedge.duckdns.org/api|g" docker-compose.yml
-docker compose up -d --build frontend
+# Show service status
+sudo docker compose ps
+
+# Follow application logs
+sudo docker compose logs -f api-gateway
+sudo docker compose logs -f nginx
+
+# Restart services after changing server environment values
+sudo docker compose up -d --force-recreate api-gateway
+
+# Rebuild after changing frontend code or VITE_* values
+sudo docker compose up -d --build frontend
+
+# Pull and deploy the latest repository changes
+git pull
+bash setup-ec2.sh
 ```
 
----
-
-## Step 8: Auto-Start on Reboot
-
-```bash
-# Enable Docker to start on boot
-sudo systemctl enable docker
-
-# Create a systemd service for QuantumEdge
-sudo tee /etc/systemd/system/quantumedge.service << 'EOF'
-[Unit]
-Description=QuantumEdge Docker Compose
-Requires=docker.service
-After=docker.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-WorkingDirectory=/home/ubuntu/QuantumEdge
-ExecStart=/usr/bin/docker compose up -d
-ExecStop=/usr/bin/docker compose down
-User=ubuntu
-
-[Install]
-WantedBy=multi-user.target
-EOF
-
-sudo systemctl enable quantumedge
-sudo systemctl start quantumedge
-```
-
----
-
-## 🎯 Final Result
-
-| What | URL |
-|---|---|
-| **Your site** | `https://quantumedge.duckdns.org` |
-| **API** | `https://quantumedge.duckdns.org/api/curriculum` |
-| **GitHub** | `https://github.com/Ashutosh-kumar-06/QuantumEdge` |
-
----
-
-## 🔧 Useful Commands (SSH into EC2)
-
-```bash
-# Check status
-docker compose ps
-
-# View logs
-docker compose logs -f frontend
-docker compose logs -f api-gateway
-
-# Restart everything
-docker compose down && docker compose up -d
-
-# Pull latest code and redeploy
-cd ~/QuantumEdge
-git pull origin main
-docker compose up -d --build
-
-# Check disk space
-df -h
-
-# Check memory
-free -h
-```
-
----
-
-## ⚠️ Free Tier Limits
-
-| Resource | Free Tier Limit |
-|---|---|
-| EC2 | 750 hours/month of t2.micro (enough for 1 instance 24/7) |
-| Storage | 30 GB EBS |
-| Data transfer | 100 GB/month outbound |
-| Duration | **12 months** from account creation |
-
-> [!CAUTION]
-> After 12 months, AWS will start charging. Set up **Billing Alerts** in AWS Console → Billing → Budgets to avoid surprises.
+The frontend's `VITE_*` configuration is read at build time, so rebuild the frontend after changing any of those values.
