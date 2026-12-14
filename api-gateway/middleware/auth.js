@@ -1,42 +1,38 @@
 const admin = require('firebase-admin');
+const { getAuth } = require('firebase-admin/auth');
 
 try {
-  if (process.env.FIREBASE_SERVICE_ACCOUNT) {
-    const serviceAccount = JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT);
+  if (!admin.getApps().length) {
+    const serviceAccount = process.env.FIREBASE_SERVICE_ACCOUNT
+      ? JSON.parse(process.env.FIREBASE_SERVICE_ACCOUNT)
+      : null;
     admin.initializeApp({
-      credential: admin.credential.cert(serviceAccount)
+      projectId: process.env.FIREBASE_PROJECT_ID || serviceAccount?.project_id || process.env.GCLOUD_PROJECT,
+      credential: serviceAccount ? admin.cert(serviceAccount) : admin.applicationDefault(),
     });
-  } else if (!admin.apps.length) {
-    // For local dev without a service account, we initialize empty app
-    // Note: auth().verifyIdToken() will fail without valid credentials.
-    admin.initializeApp();
   }
 } catch (error) {
-  console.warn("Firebase Admin Initialization Warning:", error.message);
+  // Authentication fails closed below when Firebase cannot be initialized.
+  console.error('Firebase Admin initialization failed:', error.message);
+}
+
+async function verifyIdToken(token) {
+  if (!token || !admin.getApps().length) throw new Error('Authentication unavailable');
+  return getAuth().verifyIdToken(token);
+}
+
+function getBearerToken(header = '') {
+  const match = /^Bearer\s+(.+)$/i.exec(header);
+  return match?.[1];
 }
 
 const requireAuth = async (req, res, next) => {
-  // In development, if FIREBASE_SERVICE_ACCOUNT isn't set, we bypass for testing
-  if (!process.env.FIREBASE_SERVICE_ACCOUNT && process.env.NODE_ENV !== 'production') {
-    req.user = { uid: 'dev-user', email: 'dev@quantumedge.local' };
-    return next();
-  }
-
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
-    return res.status(401).json({ error: 'Unauthorized: Missing or invalid token' });
-  }
-
-  const idToken = authHeader.split('Bearer ')[1];
-
   try {
-    const decodedToken = await admin.auth().verifyIdToken(idToken);
-    req.user = decodedToken;
-    next();
+    req.user = await verifyIdToken(getBearerToken(req.headers.authorization));
+    return next();
   } catch (error) {
-    console.error('JWT Verification Error:', error.message);
-    return res.status(401).json({ error: 'Unauthorized: Invalid token' });
+    return res.status(401).json({ error: 'Unauthorized' });
   }
 };
 
-module.exports = { requireAuth };
+module.exports = { requireAuth, verifyIdToken, getBearerToken };

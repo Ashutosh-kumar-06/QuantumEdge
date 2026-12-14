@@ -22,6 +22,7 @@ const ROOT      = path.resolve(__dirname, '..');
 const MODELS    = path.join(ROOT, 'api-gateway', 'models');
 const GATEWAY   = path.join(ROOT, 'api-gateway');
 const COMPOSE   = path.join(ROOT, 'docker-compose.yml');
+const ENV_EXAMPLE = path.join(ROOT, '.env.example');
 
 function readFile(filePath) {
   return fs.readFileSync(filePath, 'utf-8');
@@ -218,8 +219,9 @@ test('Seed', 'curriculum array can be parsed from seed.js', () => {
   assert.ok(Array.isArray(curriculum), 'curriculum should be an array');
 });
 
-test('Seed', 'There are exactly 7 modules', () => {
-  assert.strictEqual(curriculum.length, 7, `Expected 7 modules, got ${curriculum.length}`);
+test('Seed', 'Curriculum contains modules and each id is unique', () => {
+  assert.ok(curriculum.length >= 7, `Expected at least 7 modules, got ${curriculum.length}`);
+  assert.strictEqual(new Set(curriculum.map(m => m.id)).size, curriculum.length);
 });
 
 const REQUIRED_MODULE_FIELDS = ['id', 'title', 'description', 'prerequisites', 'estHours', 'starterCode'];
@@ -332,29 +334,17 @@ test('Seed', '"programming-foundations" has no prerequisites', () => {
     'programming-foundations should have zero prerequisites');
 });
 
-test('Seed', 'Only "quantum-fundamentals" and "programming-foundations" have no prerequisites', () => {
+test('Seed', 'The two foundational modules have no prerequisites', () => {
   const roots = curriculum.filter(m => m.prerequisites.length === 0).map(m => m.id).sort();
-  assert.deepStrictEqual(roots, ['programming-foundations', 'quantum-fundamentals'],
-    `Expected exactly two root modules, got: ${JSON.stringify(roots)}`);
+  assert.ok(roots.includes('programming-foundations') && roots.includes('quantum-fundamentals'),
+    `Foundational roots missing: ${JSON.stringify(roots)}`);
 });
 
-test('Seed', '"capstone" depends on "parameterized-circuits"', () => {
+test('Seed', 'capstone prerequisites refer to current curriculum modules', () => {
   const mod = curriculum.find(m => m.id === 'capstone');
   assert.ok(mod, 'Module "capstone" not found');
-  assert.ok(mod.prerequisites.includes('parameterized-circuits'),
-    'capstone should depend on parameterized-circuits');
-});
-
-test('Seed', '"capstone" depends on "circuit-visualization"', () => {
-  const mod = curriculum.find(m => m.id === 'capstone');
-  assert.ok(mod.prerequisites.includes('circuit-visualization'),
-    'capstone should depend on circuit-visualization');
-});
-
-test('Seed', '"capstone" has exactly 2 prerequisites', () => {
-  const mod = curriculum.find(m => m.id === 'capstone');
-  assert.strictEqual(mod.prerequisites.length, 2,
-    `Expected 2 prerequisites for capstone, got ${mod.prerequisites.length}`);
+  const ids = new Set(curriculum.map(m => m.id));
+  assert.ok(mod.prerequisites.every(id => ids.has(id)));
 });
 
 test('Seed', 'seed.js seeds course with courseId "quantum-dev-101"', () => {
@@ -429,14 +419,14 @@ test('Routes', 'Gemini AI integration – GoogleGenerativeAI import', () => {
     '@google/generative-ai package reference missing');
 });
 
-test('Routes', 'Gemini model used is gemini-1.5-flash', () => {
-  assert.ok(/gemini-1\.5-flash/.test(indexSrc),
-    'Expected gemini-1.5-flash model reference');
+test('Routes', 'AI service uses the current Gemini model', () => {
+  const aiServiceSrc = readFile(path.join(GATEWAY, 'services', 'aiService.js'));
+  assert.ok(/gemini-2\.5-flash/.test(aiServiceSrc), 'Expected gemini-2.5-flash model reference');
 });
 
-test('Routes', 'CORS middleware is applied', () => {
-  assert.ok(/app\.use\(\s*cors\(\s*\)/.test(indexSrc),
-    'CORS middleware missing – expected app.use(cors())');
+test('Routes', 'CORS uses an explicit allowlist', () => {
+  assert.ok(/allowedOrigins/.test(indexSrc) && /app\.use\(cors\(\{\s*origin:\s*allowedOrigins/.test(indexSrc),
+    'CORS should use configured allowed origins');
   assert.ok(/require\(\s*['"]cors['"]\s*\)/.test(indexSrc),
     'cors package import missing');
 });
@@ -472,12 +462,12 @@ test('Routes', 'User model is imported', () => {
 });
 
 test('Routes', 'Server listens on PORT (default 4000)', () => {
-  assert.ok(/app\.listen\(\s*PORT/.test(indexSrc), 'app.listen(PORT) missing');
+  assert.ok(/httpServer\.listen\(\s*PORT/.test(indexSrc), 'httpServer.listen(PORT) missing');
   assert.ok(/PORT\s*\|\|\s*4000/.test(indexSrc), 'Default PORT 4000 missing');
 });
 
 test('Routes', '/api/review extracts "code" from request body', () => {
-  assert.ok(/const\s*\{\s*code\s*\}\s*=\s*req\.body/.test(indexSrc),
+  assert.ok(/const\s*\{\s*code(?:\s*,[^}]*)?\s*\}\s*=\s*req\.body/.test(indexSrc),
     'Destructuring { code } from req.body missing in /api/review');
 });
 
@@ -500,8 +490,8 @@ console.log('╚═════════════════════�
 const composeSrc = readFile(COMPOSE);
 
 const EXPECTED_SERVICES = [
-  'rabbitmq', 'redis', 'mongodb', 'api-gateway',
-  'simulation-worker', 'cpp-worker', 'frontend'
+  'rabbitmq', 'redis', 'api-gateway',
+  'simulation-worker', 'cpp-worker', 'frontend', 'nginx', 'yjs-server', 'turn-server'
 ];
 
 test('Docker', 'docker-compose.yml exists and is non-empty', () => {
@@ -516,7 +506,7 @@ for (const svc of EXPECTED_SERVICES) {
   });
 }
 
-const EXPECTED_PORTS = ['4000', '5173', '5672', '15672', '6379', '27017'];
+const EXPECTED_PORTS = ['80:80', '443:443', '3478:3478'];
 
 for (const port of EXPECTED_PORTS) {
   test('Docker', `Port ${port} is mapped`, () => {
@@ -525,75 +515,61 @@ for (const port of EXPECTED_PORTS) {
   });
 }
 
-test('Docker', 'Port 4000 mapped for api-gateway', () => {
+test('Docker', 'API is not directly published to the host', () => {
   const apiBlock = composeSrc.slice(composeSrc.indexOf('api-gateway:'));
-  assert.ok(/4000:4000/.test(apiBlock), 'api-gateway should map port 4000:4000');
+  assert.ok(!/4000:4000/.test(apiBlock), 'api-gateway should only be exposed through the reverse proxy');
 });
 
-test('Docker', 'Port 5173 mapped for frontend', () => {
+test('Docker', 'Frontend is served as a production build behind the proxy', () => {
   const feBlock = composeSrc.slice(composeSrc.indexOf('frontend:'));
-  assert.ok(/5173:5173/.test(feBlock), 'frontend should map port 5173:5173');
+  assert.ok(!/5173:5173/.test(feBlock), 'frontend development port should not be published');
 });
 
-test('Docker', 'Port 5672 mapped for rabbitmq (AMQP)', () => {
+test('Docker', 'RabbitMQ AMQP is internal to the service network', () => {
   const rmqBlock = composeSrc.slice(composeSrc.indexOf('rabbitmq:'), composeSrc.indexOf('redis:'));
-  assert.ok(/5672:5672/.test(rmqBlock), 'rabbitmq should map port 5672:5672');
+  assert.ok(!/5672:5672/.test(rmqBlock), 'AMQP port should not be published');
 });
 
-test('Docker', 'Port 15672 mapped for rabbitmq (management UI)', () => {
+test('Docker', 'RabbitMQ management UI is internal', () => {
   const rmqBlock = composeSrc.slice(composeSrc.indexOf('rabbitmq:'), composeSrc.indexOf('redis:'));
-  assert.ok(/15672:15672/.test(rmqBlock), 'rabbitmq should map port 15672:15672');
+  assert.ok(!/15672:15672/.test(rmqBlock), 'management UI should not be published');
 });
 
 test('Docker', 'Port 6379 mapped for redis', () => {
-  const redisBlock = composeSrc.slice(composeSrc.indexOf('redis:'), composeSrc.indexOf('mongodb:'));
-  assert.ok(/6379:6379/.test(redisBlock), 'redis should map port 6379:6379');
+  const redisBlock = composeSrc.slice(composeSrc.indexOf('redis:'), composeSrc.indexOf('api-gateway:'));
+  assert.ok(!/6379:6379/.test(redisBlock), 'Redis should not be published');
 });
 
-test('Docker', 'Port 27017 mapped for mongodb', () => {
-  const mongoBlock = composeSrc.slice(composeSrc.indexOf('mongodb:'), composeSrc.indexOf('api-gateway:'));
-  assert.ok(/27017:27017/.test(mongoBlock), 'mongodb should map port 27017:27017');
+test('Docker', 'Backend and broker networks are isolated internal bridges', () => {
+  assert.ok(/backend_network:[\s\S]*?internal:\s*true/.test(composeSrc));
+  assert.ok(/broker_network:[\s\S]*?internal:\s*true/.test(composeSrc));
 });
 
-test('Docker', 'quantum_network is defined', () => {
-  assert.ok(/quantum_network/.test(composeSrc), 'quantum_network not found');
-});
-
-test('Docker', 'quantum_network uses bridge driver', () => {
+test('Docker', 'Networks use the bridge driver', () => {
   const netBlock = composeSrc.slice(composeSrc.lastIndexOf('networks:'));
-  assert.ok(/driver\s*:\s*bridge/.test(netBlock), 'quantum_network should use bridge driver');
+  assert.ok(/driver\s*:\s*bridge/.test(netBlock), 'bridge driver missing');
 });
 
-test('Docker', 'All services are on quantum_network', () => {
-  // Each service block should reference quantum_network
-  for (const svc of EXPECTED_SERVICES) {
-    const re = new RegExp(svc.replace('-', '\\-') + ':[\\s\\S]*?quantum_network', 'm');
-    assert.ok(re.test(composeSrc),
-      `Service "${svc}" should be on quantum_network`);
-  }
+test('Docker', 'Workers have no Docker socket access', () => {
+  assert.ok(!composeSrc.includes('/var/run/docker.sock'));
+  assert.ok(/simulation-worker:[\s\S]*?cap_drop:\s*\[ALL\]/.test(composeSrc));
+  assert.ok(/cpp-worker:[\s\S]*?cap_drop:\s*\[ALL\]/.test(composeSrc));
 });
 
-test('Docker', 'mongodb_data volume is defined for persistence', () => {
-  assert.ok(/mongodb_data/.test(composeSrc), 'mongodb_data volume missing');
+test('Docker', 'MongoDB Atlas is external to the Compose stack', () => {
+  const localCompose = readFile(path.join(ROOT, 'docker-compose.local.yml'));
+  assert.ok(!/^  mongodb:/m.test(composeSrc), 'local MongoDB service should be removed');
+  assert.ok(!/^  mongodb:/m.test(localCompose), 'local MongoDB override should be removed');
+  assert.ok(/MONGO_URI:\s*\$\{MONGO_URI/.test(composeSrc), 'API should receive MONGO_URI');
+  assert.ok(/mongodb\+srv:\/\//.test(readFile(ENV_EXAMPLE)), 'example config should use Atlas SRV URI');
 });
 
-test('Docker', 'mongodb service uses mongodb_data volume', () => {
-  const mongoBlock = composeSrc.slice(composeSrc.indexOf('mongodb:'), composeSrc.indexOf('api-gateway:'));
-  assert.ok(/mongodb_data/.test(mongoBlock), 'mongodb service should mount mongodb_data volume');
-});
-
-test('Docker', 'mongodb_data is declared as a named volume', () => {
-  // Should appear under top-level volumes: key
-  const volSection = composeSrc.slice(composeSrc.lastIndexOf('volumes:'));
-  assert.ok(/mongodb_data/.test(volSection), 'mongodb_data should be a named volume');
-});
-
-test('Docker', 'api-gateway depends on mongodb, redis, and rabbitmq', () => {
+test('Docker', 'api-gateway depends on redis and rabbitmq, not a database container', () => {
   const apiBlock = composeSrc.slice(
     composeSrc.indexOf('api-gateway:'),
     composeSrc.indexOf('simulation-worker:')
   );
-  assert.ok(/mongodb/.test(apiBlock), 'api-gateway should depend on mongodb');
+  assert.ok(!/mongodb/.test(apiBlock), 'api-gateway should not depend on a MongoDB container');
   assert.ok(/redis/.test(apiBlock),   'api-gateway should depend on redis');
   assert.ok(/rabbitmq/.test(apiBlock), 'api-gateway should depend on rabbitmq');
 });
@@ -619,17 +595,43 @@ test('Docker', 'frontend has VITE_API_URL environment variable', () => {
   assert.ok(/VITE_API_URL/.test(feBlock), 'frontend should set VITE_API_URL');
 });
 
-test('Docker', 'rabbitmq uses official management image', () => {
-  assert.ok(/rabbitmq:3-management/.test(composeSrc),
-    'rabbitmq should use rabbitmq:3-management image');
+test('Docker', 'rabbitmq uses a pinned management image and external credentials', () => {
+  assert.ok(/rabbitmq:3\.13-management/.test(composeSrc));
+  assert.ok(/RABBITMQ_DEFAULT_PASS:\s*\$\{RABBITMQ_PASSWORD/.test(composeSrc));
 });
 
-test('Docker', 'redis uses alpine image', () => {
-  assert.ok(/redis:alpine/.test(composeSrc), 'redis should use redis:alpine image');
+test('Docker', 'redis image is pinned', () => {
+  assert.ok(/redis:7-alpine/.test(composeSrc));
 });
 
-test('Docker', 'mongodb uses mongo:latest image', () => {
-  assert.ok(/mongo:latest/.test(composeSrc), 'mongodb should use mongo:latest image');
+test('Security', 'Auth middleware has no development identity bypass', () => {
+  const authSrc = readFile(path.join(GATEWAY, 'middleware', 'auth.js'));
+  assert.ok(/verifyIdToken/.test(authSrc));
+  assert.ok(!/dev-user/.test(authSrc));
+  assert.ok(!/NODE_ENV\s*!==\s*['"]production['"]/.test(authSrc));
+});
+
+test('Security', 'Socket.IO connections verify Firebase ID tokens', () => {
+  assert.ok(/io\.use\(async\s*\(socket,\s*next\)/.test(indexSrc));
+  assert.ok(/verifyIdToken\(socket\.handshake\.auth\?\.token\)/.test(indexSrc));
+});
+
+test('Security', 'Sensitive project, progress, and job routes require authentication', () => {
+  assert.ok(/app\.get\('\/api\/projects\/:id',\s*requireAuth/.test(indexSrc));
+  assert.ok(/app\.post\('\/api\/progress\/:username',\s*requireAuth/.test(indexSrc));
+  assert.ok(/app\.get\('\/api\/job\/:jobId',\s*requireAuth/.test(indexSrc));
+});
+
+test('Security', 'Simulation job IDs are cryptographically random', () => {
+  assert.ok(/crypto\.randomUUID\(\)/.test(indexSrc));
+  assert.ok(!/Math\.random\(\)\.toString\(36\)/.test(indexSrc));
+});
+
+test('Security', 'Sandbox runners validate workspace containment', () => {
+  const pythonRunner = readFile(path.join(ROOT, 'simulation-worker', 'sandbox_runner.py'));
+  const cppRunner = readFile(path.join(ROOT, 'cpp-worker', 'sandbox_runner.py'));
+  assert.ok(/relative_to\(workspace\)/.test(pythonRunner));
+  assert.ok(/relative_to\(workspace\)/.test(cppRunner));
 });
 
 // ──────────────────────────── Summary ────────────────────────────

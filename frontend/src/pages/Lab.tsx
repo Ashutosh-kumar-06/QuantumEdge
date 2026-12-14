@@ -11,6 +11,7 @@ import type { Module } from '../types';
 import '../App.css';
 import { useProgress } from '../context/ProgressContext';
 import { io } from 'socket.io-client';
+import { onAuthStateChanged } from 'firebase/auth';
 import CircuitBuilder from '../components/CircuitBuilder';
 import AiTutorChat from '../components/AiTutorChat';
 import QuantumSnippets from '../components/QuantumSnippets';
@@ -22,7 +23,9 @@ import 'driver.js/dist/driver.css';
 
 const socket = io(import.meta.env.VITE_API_URL || '', {
   path: '/socket.io',
-  transports: ['websocket']
+  auth: (callback) => { const currentUser = auth?.currentUser; if (currentUser) currentUser.getIdToken().then(token => callback({ token })).catch(() => callback({})); else callback({}); },
+  autoConnect: false,
+  transports: ['websocket', 'polling']
 });
 
 // ============================================================================
@@ -135,7 +138,7 @@ function ResizableSplit({
         {first}
       </div>
 
-      {/* Drag handle — thick, visible, with clear cursor */}
+      {/* Drag handle — crisp, clean professional splitter */}
       <div
         onMouseDown={onMouseDown}
         className="resizable-handle"
@@ -145,7 +148,7 @@ function ResizableSplit({
           [isHorizontal ? 'height' : 'width']: '100%',
           flexShrink: 0,
           cursor: isHorizontal ? 'col-resize' : 'row-resize',
-          background: 'rgba(139, 92, 246, 0.25)',
+          background: '#e2e8f0',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -154,10 +157,10 @@ function ResizableSplit({
           zIndex: 20,
         }}
         onMouseEnter={(e) => {
-          e.currentTarget.style.background = 'rgba(139, 92, 246, 0.7)';
+          e.currentTarget.style.background = '#94a3b8';
         }}
         onMouseLeave={(e) => {
-          if (!isDragging.current) e.currentTarget.style.background = 'rgba(139, 92, 246, 0.25)';
+          if (!isDragging.current) e.currentTarget.style.background = '#e2e8f0';
         }}
       >
         {/* Grip dots */}
@@ -172,7 +175,7 @@ function ResizableSplit({
               width: '3px',
               height: '3px',
               borderRadius: '50%',
-              background: 'rgba(255,255,255,0.5)',
+              background: '#94a3b8',
             }} />
           ))}
         </div>
@@ -219,13 +222,33 @@ export default function Lab() {
   
   const [history, setHistory] = useState<any[]>([]);
   const [isConnected, setIsConnected] = useState(socket.connected);
+  const [isAuthenticated, setIsAuthenticated] = useState(Boolean(auth?.currentUser));
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'error'; message: string; url?: string } | null>(null);
 
   useEffect(() => {
+    if (!saveFeedback) return;
+    const timeout = window.setTimeout(() => setSaveFeedback(null), 10000);
+    return () => window.clearTimeout(timeout);
+  }, [saveFeedback]);
+
+  useEffect(() => {
+    if (!auth) return;
+    const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
+      setIsAuthenticated(Boolean(user));
+      if (user) {
+        if (!socket.connected) socket.connect();
+      } else {
+        socket.disconnect();
+        setIsConnected(false);
+      }
+    });
     const onConnect = () => setIsConnected(true);
     const onDisconnect = () => setIsConnected(false);
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     return () => {
+      unsubscribeAuth();
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
     };
@@ -289,19 +312,7 @@ export default function Lab() {
   const searchParams = new URLSearchParams(location.search);
   const projectId = searchParams.get('project');
 
-  // Multiplayer Room State
-  const [roomInput, setRoomInput] = useState<string>('');
 
-  const createRoom = (type: 'chat' | 'video') => {
-    const newRoomId = Math.random().toString(36).substring(2, 8);
-    navigate(`/${type}/${newRoomId}`);
-  };
-
-  const joinRoom = (type: 'chat' | 'video') => {
-    if (roomInput.trim()) {
-      navigate(`/${type}/${roomInput.trim()}`);
-    }
-  };
 
   // Tour Guide using Driver.js
   useEffect(() => {
@@ -335,8 +346,8 @@ export default function Lab() {
     if (userStr) {
       try {
         const obj = JSON.parse(userStr);
-        const username = obj.email || obj.uid || userStr;
-        fetch(`${import.meta.env.VITE_API_URL || ''}/api/user/${encodeURIComponent(username)}/status`)
+        const username = obj.uid;
+        auth?.currentUser?.getIdToken().then(token => fetch(`${import.meta.env.VITE_API_URL || ''}/api/user/${encodeURIComponent(username)}/status`, { headers: { Authorization: `Bearer ${token}` } }))
           .then(res => res.json())
           .then(data => {
             if (data && data.isPro) setIsPro(true);
@@ -344,7 +355,7 @@ export default function Lab() {
           .catch(err => console.error(err));
       } catch (e) {
         // Fallback for non-JSON strings
-        fetch(`${import.meta.env.VITE_API_URL || ''}/api/user/${encodeURIComponent(userStr)}/status`)
+        auth?.currentUser?.getIdToken().then(token => fetch(`${import.meta.env.VITE_API_URL || ''}/api/user/${encodeURIComponent(auth?.currentUser?.uid || '')}/status`, { headers: { Authorization: `Bearer ${token}` } }))
           .then(res => res.json())
           .then(data => {
             if (data && data.isPro) setIsPro(true);
@@ -406,7 +417,7 @@ export default function Lab() {
   // Fetch Cloud Project if URL has ?project=
   useEffect(() => {
     if (projectId) {
-      fetch(`${import.meta.env.VITE_API_URL || ''}/api/projects/${projectId}`)
+      auth?.currentUser?.getIdToken().then(token => fetch(`${import.meta.env.VITE_API_URL || ''}/api/projects/${projectId}`, { headers: { Authorization: `Bearer ${token}` } }))
         .then(res => res.json())
         .then(data => {
           if (data) {
@@ -426,6 +437,15 @@ export default function Lab() {
   }, [projectId]);
 
   const saveProject = async () => {
+    if (isSaving) return;
+    setSaveFeedback(null);
+    if (!auth?.currentUser) {
+      setSaveFeedback({ type: 'error', message: 'Sign in to save this project to the cloud.' });
+      navigate('/auth', { state: { from: location.pathname } });
+      return;
+    }
+
+    setIsSaving(true);
     try {
       let author = 'Anonymous';
       const userStr = localStorage.getItem('quantumEdgeUser');
@@ -436,20 +456,14 @@ export default function Lab() {
          } catch(e) { author = userStr; }
       }
       
-      let token = '';
-      if (auth.currentUser) {
-        token = await auth.currentUser.getIdToken();
-      } else {
-        alert('Please sign in to save projects to the cloud!');
-        navigate('/auth');
-        return;
-      }
+      const token = await auth.currentUser.getIdToken();
 
       const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/projects`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'Idempotency-Key': crypto.randomUUID()
         },
         body: JSON.stringify({ 
           title: module?.title || 'Sandbox Project', 
@@ -459,15 +473,28 @@ export default function Lab() {
           author
         })
       });
-      const data = await response.json();
-      if (data._id) {
-        navigate(`/?project=${data._id}`, { replace: true });
-        const shareUrl = window.location.origin + `/?project=${data._id}`;
-        navigator.clipboard.writeText(shareUrl);
-        alert('Project saved to cloud! Shareable URL copied to clipboard.');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data._id) {
+        throw new Error(data.error || 'The server could not save this project.');
       }
+
+      const shareUrl = `${window.location.origin}/?project=${data._id}`;
+      let copied = false;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        copied = true;
+      } catch {
+        // Saving succeeds independently of browser clipboard permissions.
+      }
+      setSaveFeedback({
+        type: 'success',
+        message: copied ? 'Project saved. Share link copied.' : 'Project saved. Copy or open the share link:',
+        url: shareUrl,
+      });
     } catch (err) {
-      alert('Failed to save project.');
+      setSaveFeedback({ type: 'error', message: err instanceof Error ? err.message : 'Failed to save project.' });
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -487,7 +514,7 @@ export default function Lab() {
     }
   }
   const submitChallenge = async () => {
-    if (!auth.currentUser) {
+    if (!auth?.currentUser) {
       alert('Please sign in to submit challenges to the leaderboard!');
       navigate('/auth');
       return;
@@ -504,7 +531,7 @@ export default function Lab() {
     setOutput({ status: 'Grading Challenge...' });
     setAiFeedback('');
     try {
-      let token = await auth.currentUser.getIdToken();
+      let token = await auth?.currentUser.getIdToken();
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/submit`, {
         method: 'POST',
         headers: { 
@@ -548,7 +575,7 @@ export default function Lab() {
         setOutput(result);
         
         if (jobData.challengeResult) {
-          const { passed, score, metrics, title } = jobData.challengeResult;
+          const { passed, score, metrics } = jobData.challengeResult;
           if (passed) {
             alert(`🎉 Challenge Passed!\n\nScore: ${score} XP\nGate Count: ${metrics.gateCount}\nDepth: ${metrics.depth}\nRuntime: ${Math.floor(metrics.runtimeMs)}ms\nFidelity: ${metrics.fidelity ? metrics.fidelity.toFixed(3) : 'N/A'}`);
           } else {
@@ -576,6 +603,11 @@ export default function Lab() {
     const code = files[activeFile];
     if (!code) return;
 
+    if (!auth?.currentUser) {
+      navigate('/auth', { state: { from: location.pathname } });
+      return;
+    }
+
     if ((noiseModel === 'depolarizing' || noiseModel === 'thermal') && !isPro) {
       setShowProModal(true);
       return;
@@ -586,15 +618,16 @@ export default function Lab() {
     setAiFeedback('');
     try {
       let token = '';
-      if (auth.currentUser) {
-        token = await auth.currentUser.getIdToken();
+      if (auth?.currentUser) {
+        token = await auth?.currentUser.getIdToken();
       }
       
       const response = await fetch(`${import.meta.env.VITE_API_URL}/api/simulate`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+          ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
+          'Idempotency-Key': crypto.randomUUID()
         },
         body: JSON.stringify({ files, mainFile: activeFile, language, noiseModel })
       });
@@ -662,8 +695,8 @@ export default function Lab() {
   const requestAiReview = async () => {
     const currentCode = files[activeFile];
     let token = '';
-    if (auth.currentUser) {
-      token = await auth.currentUser.getIdToken();
+    if (auth?.currentUser) {
+      token = await auth?.currentUser.getIdToken();
     } else {
       alert('Please sign in to request AI Code Reviews!');
       navigate('/auth');
@@ -708,8 +741,8 @@ export default function Lab() {
     }
     
     let token = '';
-    if (auth.currentUser) {
-      token = await auth.currentUser.getIdToken();
+    if (auth?.currentUser) {
+      token = await auth?.currentUser.getIdToken();
     }
 
     try {
@@ -727,17 +760,8 @@ export default function Lab() {
       
       const orderData = await orderRes.json();
 
-      let username = '';
-      const userStr = localStorage.getItem('quantumEdgeUser');
-      if (userStr) {
-         try {
-            const obj = JSON.parse(userStr);
-            username = obj.email || obj.uid || userStr;
-         } catch(e) { username = userStr; }
-      }
-
       const options = {
-        key: import.meta.env.VITE_RAZORPAY_KEY_ID || "rzp_test_placeholder",
+        key: import.meta.env.VITE_RAZORPAY_KEY_ID,
         amount: orderData.amount,
         currency: orderData.currency,
         name: "QuantumEdge PRO",
@@ -754,8 +778,7 @@ export default function Lab() {
             body: JSON.stringify({
               razorpay_order_id: response.razorpay_order_id,
               razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-              username
+              razorpay_signature: response.razorpay_signature
             })
           });
           const verifyData = await verifyRes.json();
@@ -791,11 +814,11 @@ export default function Lab() {
         {/* Main Workspace */}
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
           {/* Top Header */}
-          <div className="lab-header" style={{ padding: '0.5rem 1rem', background: 'rgba(0,0,0,0.2)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
+          <div className="lab-header" style={{ padding: '0.6rem 1.2rem', background: 'var(--glass-bg)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', border: '1px solid var(--border-color)', borderRadius: '10px', backdropFilter: 'blur(12px)', marginBottom: '0.75rem', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <h2 style={{ margin: 0, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <h2 style={{ margin: 0, fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--text)' }}>
                 {module.title}
-                {!isConnected && (
+                {isAuthenticated && !isConnected && (
                   <span style={{ fontSize: '0.75rem', padding: '2px 6px', background: '#ef4444', color: 'white', borderRadius: '4px', animation: 'pulse 2s infinite' }}>
                     Reconnecting...
                   </span>
@@ -805,7 +828,7 @@ export default function Lab() {
                 <button 
                   title="Code Editor"
                   onClick={() => setViewMode('code')} 
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: viewMode === 'code' ? 'rgba(100, 255, 218, 0.1)' : 'transparent', border: viewMode === 'code' ? '1px solid rgba(100,255,218,0.3)' : '1px solid transparent', borderRadius: '4px', color: viewMode === 'code' ? 'var(--primary)' : '#888', cursor: 'pointer', transition: 'all 0.2s' }}>
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: viewMode === 'code' ? 'rgba(2, 132, 199, 0.1)' : 'transparent', border: viewMode === 'code' ? '1px solid rgba(2, 132, 199, 0.3)' : '1px solid transparent', borderRadius: '6px', color: viewMode === 'code' ? 'var(--primary)' : 'var(--text-muted)', cursor: 'pointer', transition: 'all 0.2s' }}>
                   <span style={{ fontSize: '1rem' }}>💻</span>
                   <span style={{ fontSize: '0.8rem', fontWeight: viewMode === 'code' ? 'bold' : 'normal' }}>Code</span>
                 </button>
@@ -813,7 +836,7 @@ export default function Lab() {
                   className="tour-visual-builder"
                   title="Visual Builder"
                   onClick={() => setViewMode('builder')} 
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: viewMode === 'builder' ? 'rgba(100, 255, 218, 0.1)' : 'transparent', border: viewMode === 'builder' ? '1px solid rgba(100,255,218,0.3)' : '1px solid transparent', borderRadius: '4px', color: viewMode === 'builder' ? 'var(--primary)' : '#888', cursor: 'pointer', transition: 'all 0.2s' }}>
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: viewMode === 'builder' ? 'rgba(2, 132, 199, 0.1)' : 'transparent', border: viewMode === 'builder' ? '1px solid rgba(2, 132, 199, 0.3)' : '1px solid transparent', borderRadius: '6px', color: viewMode === 'builder' ? 'var(--primary)' : 'var(--text-muted)', cursor: 'pointer', transition: 'all 0.2s' }}>
                   <span style={{ fontSize: '1rem' }}>🧩</span>
                   <span style={{ fontSize: '0.8rem', fontWeight: viewMode === 'builder' ? 'bold' : 'normal' }}>Builder</span>
                 </button>
@@ -821,9 +844,9 @@ export default function Lab() {
                   className="tour-ai-review"
                   title="AI Code Review"
                   onClick={requestAiReview} disabled={reviewLoading}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: 'transparent', border: '1px solid transparent', borderRadius: '4px', color: '#888', cursor: reviewLoading ? 'wait' : 'pointer', transition: 'all 0.2s' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = '#fff'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#888'; }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: 'transparent', border: '1px solid transparent', borderRadius: '6px', color: 'var(--text-muted)', cursor: reviewLoading ? 'wait' : 'pointer', transition: 'all 0.2s' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(0,0,0,0.05)'; e.currentTarget.style.color = 'var(--text)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                 >
                   <span style={{ fontSize: '1rem' }}>✨</span>
                   <span style={{ fontSize: '0.8rem' }}>AI Review</span>
@@ -832,9 +855,9 @@ export default function Lab() {
                   className="tour-ai-autocomplete"
                   title="AI Pair Programmer"
                   onClick={triggerAiAutocomplete} disabled={isAiTyping}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: 'transparent', border: '1px solid transparent', borderRadius: '4px', color: '#888', cursor: isAiTyping ? 'wait' : 'pointer', transition: 'all 0.2s' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = '#fff'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#888'; }}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: 'transparent', border: '1px solid transparent', borderRadius: '6px', color: 'var(--text-muted)', cursor: isAiTyping ? 'wait' : 'pointer', transition: 'all 0.2s' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(0,0,0,0.05)'; e.currentTarget.style.color = 'var(--text)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                 >
                   <span style={{ fontSize: '1rem' }}>🤖</span>
                   <span style={{ fontSize: '0.8rem' }}>AI Autocomplete</span>
@@ -843,24 +866,36 @@ export default function Lab() {
                   className="tour-save-btn"
                   title="Save to Cloud"
                   onClick={saveProject}
-                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: 'transparent', border: '1px solid transparent', borderRadius: '4px', color: '#888', cursor: 'pointer', transition: 'all 0.2s' }}
-                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(255,255,255,0.05)'; e.currentTarget.style.color = '#fff'; }}
-                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = '#888'; }}
+                  disabled={isSaving}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', padding: '0.4rem 0.8rem', background: isSaving ? '#f1f5f9' : 'transparent', border: '1px solid transparent', borderRadius: '6px', color: 'var(--text-muted)', cursor: isSaving ? 'wait' : 'pointer', transition: 'all 0.2s' }}
+                  onMouseEnter={(e) => { e.currentTarget.style.background = 'rgba(0,0,0,0.05)'; e.currentTarget.style.color = 'var(--text)'; }}
+                  onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.color = 'var(--text-muted)'; }}
                 >
                   <span style={{ fontSize: '1rem' }}>☁️</span>
-                  <span style={{ fontSize: '0.8rem' }}>Save</span>
+                  <span style={{ fontSize: '0.8rem' }}>{isSaving ? 'Saving…' : 'Save'}</span>
                 </button>
+                {saveFeedback && (
+                  <div role="status" aria-live="polite" style={{ position: 'fixed', right: '1.25rem', bottom: '1.25rem', zIndex: 3000, maxWidth: 'min(440px, calc(100vw - 2.5rem))', padding: '0.85rem 1rem', background: saveFeedback.type === 'success' ? '#f0fdf4' : '#fff1f2', color: saveFeedback.type === 'success' ? '#166534' : '#b91c1c', border: `1px solid ${saveFeedback.type === 'success' ? '#86efac' : '#fecaca'}`, borderRadius: '10px', boxShadow: '0 8px 24px rgba(15,23,42,0.16)', fontSize: '0.875rem' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '1rem' }}>
+                      <span>{saveFeedback.message}</span>
+                      <button onClick={() => setSaveFeedback(null)} aria-label="Dismiss save message" style={{ border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer', fontSize: '1.1rem' }}>×</button>
+                    </div>
+                    {saveFeedback.url && (
+                      <a href={saveFeedback.url} target="_blank" rel="noreferrer" style={{ display: 'block', marginTop: '0.35rem', color: '#1d4ed8', overflowWrap: 'anywhere' }}>{saveFeedback.url}</a>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
 
             
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-              <select value={language} onChange={handleLanguageChange} style={{ background: '#222', color: '#fff', border: '1px solid #444', padding: '0.4rem', borderRadius: '4px', fontSize: '0.9rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+              <select value={language} onChange={handleLanguageChange} style={{ background: '#f8fafc', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 0.6rem', borderRadius: '6px', fontSize: '0.85rem' }}>
                 <option value="python">Python (Qiskit)</option>
                 <option value="cpp">C++ (QuEST)</option>
               </select>
               
-              <select value={noiseModel} onChange={e => setNoiseModel(e.target.value as any)} style={{ background: '#222', color: '#fff', border: '1px solid #444', padding: '0.4rem', borderRadius: '4px', fontSize: '0.9rem' }}>
+              <select value={noiseModel} onChange={e => setNoiseModel(e.target.value as any)} style={{ background: '#f8fafc', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 0.6rem', borderRadius: '6px', fontSize: '0.85rem' }}>
                 <option value="ideal">Ideal Simulator</option>
                 <option value="depolarizing">Depolarizing Noise</option>
                 <option value="thermal">Thermal Relaxation</option>
@@ -870,8 +905,8 @@ export default function Lab() {
                 <button 
                   onClick={submitChallenge} 
                   disabled={loading}
-                  style={{ background: '#10b981', color: '#fff', border: '1px solid #059669', padding: '0.4rem 1.2rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
-                  {loading ? 'Submitting...' : '🏆 Submit Challenge'}
+                  style={{ background: '#10b981', color: '#fff', border: 'none', padding: '0.4rem 1rem', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' }}>
+                  {loading ? 'Submitting...' : '🏆 Submit'}
                 </button>
               )}
 
@@ -879,7 +914,7 @@ export default function Lab() {
                 className="tour-run-btn" 
                 onClick={runCode} 
                 disabled={loading}
-                style={{ background: 'var(--primary)', color: '#000', border: 'none', padding: '0.4rem 1.2rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
+                style={{ background: 'var(--primary)', color: '#fff', border: 'none', padding: '0.4rem 1.2rem', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', boxShadow: '0 2px 6px rgba(2, 132, 199, 0.3)' }}>
                 {loading ? 'Running...' : '▶ Run'}
               </button>
             </div>
@@ -967,20 +1002,21 @@ export default function Lab() {
                 /* Right side: Tabbed Output Panel */
                 <div style={{ height: '100%', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border-color)', background: 'var(--panel-bg)', display: 'flex', flexDirection: 'column' }}>
                   {/* Output Tabs */}
-                  <div style={{ display: 'flex', background: 'rgba(0,0,0,0.3)', borderBottom: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', background: '#f8fafc', borderBottom: '1px solid var(--border-color)' }}>
                     {['visualizer', 'terminal', 'snippets', 'history', ...(module?.challenge ? ['challenge'] : [])].map(tab => (
                       <button 
                         key={tab}
                         onClick={() => setActiveOutputTab(tab as any)}
                         style={{
                           flex: 1,
-                          padding: '0.8rem',
-                          background: activeOutputTab === tab ? 'rgba(255,255,255,0.05)' : 'transparent',
-                          color: activeOutputTab === tab ? 'var(--primary)' : '#888',
+                          padding: '0.75rem',
+                          background: activeOutputTab === tab ? '#ffffff' : 'transparent',
+                          color: activeOutputTab === tab ? 'var(--primary)' : 'var(--text-muted)',
                           border: 'none',
                           borderBottom: activeOutputTab === tab ? '2px solid var(--primary)' : '2px solid transparent',
                           cursor: 'pointer',
-                          fontWeight: 'bold',
+                          fontWeight: '600',
+                          fontSize: '0.85rem',
                           textTransform: 'capitalize',
                           transition: 'all 0.2s'
                         }}
@@ -1153,25 +1189,25 @@ export default function Lab() {
       {showProModal && (
         <div style={{
           position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-          background: 'rgba(0,0,0,0.8)', backdropFilter: 'blur(5px)',
+          background: 'rgba(15, 23, 42, 0.45)', backdropFilter: 'blur(4px)',
           display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000
         }}>
-          <div className="glass-panel" style={{ padding: '2rem', maxWidth: '500px', width: '90%', textAlign: 'center' }}>
-            <h2 style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '2rem' }}>Upgrade to PRO 🚀</h2>
-            <p style={{ marginBottom: '1.5rem', color: '#ccc', lineHeight: '1.6' }}>
+          <div className="glass-panel" style={{ padding: '2.5rem', maxWidth: '500px', width: '90%', textAlign: 'center', boxShadow: '0 20px 25px -5px rgba(15, 23, 42, 0.2)' }}>
+            <h2 style={{ color: 'var(--primary)', marginBottom: '1rem', fontSize: '1.75rem', fontWeight: 800 }}>Upgrade to PRO 🚀</h2>
+            <p style={{ marginBottom: '1.5rem', color: 'var(--text-muted)', lineHeight: '1.6', fontSize: '0.95rem' }}>
               Advanced quantum noise models like <strong>Depolarizing</strong> and <strong>Thermal</strong> require significant computational resources.
             </p>
-            <ul style={{ textAlign: 'left', margin: '0 auto 2rem auto', display: 'inline-block', color: '#fff' }}>
+            <ul style={{ textAlign: 'left', margin: '0 auto 2rem auto', display: 'inline-block', color: 'var(--text)', lineHeight: '2' }}>
               <li>✨ Real-world hardware noise simulation</li>
               <li>🔒 Create private multiplayer rooms</li>
               <li>⚡ Unlimited AI Code Reviews</li>
               <li>🏆 Exclusive PRO Badge on Leaderboard</li>
             </ul>
             <div style={{ display: 'flex', gap: '1rem', justifyContent: 'center' }}>
-              <button className="start-btn" onClick={handleUpgrade} style={{ padding: '1rem 2rem', fontSize: '1.1rem' }}>
+              <button className="start-btn" onClick={handleUpgrade} style={{ padding: '0.8rem 1.8rem', fontSize: '1rem', borderRadius: '8px' }}>
                 Extend Pro - ₹1/mo
               </button>
-              <button className="start-btn" onClick={() => setShowProModal(false)} style={{ background: 'transparent', border: '1px solid var(--primary)', color: 'var(--primary)' }}>
+              <button className="start-btn" onClick={() => setShowProModal(false)} style={{ background: '#f1f5f9', border: '1px solid var(--border-color)', color: 'var(--text)', padding: '0.8rem 1.5rem', borderRadius: '8px' }}>
                 Maybe Later
               </button>
             </div>

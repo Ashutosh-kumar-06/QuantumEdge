@@ -23,7 +23,7 @@ export default function LeaderboardPage() {
           <p style={{ color: 'var(--text-muted)', marginBottom: '2rem' }}>
             You must be signed in to view the Global Leaderboard and your ranking.
           </p>
-          <button className="run-btn" onClick={() => navigate('/auth')} style={{ background: 'var(--primary)', color: '#000', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
+          <button className="run-btn" onClick={() => navigate('/auth')} style={{ background: 'var(--primary)', color: '#ffffff', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, boxShadow: '0 1px 2px rgba(37,99,235,0.2)' }}>
             Go to Sign In
           </button>
         </div>

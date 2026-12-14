@@ -18,22 +18,18 @@
  * to change colors in one place and have them update across the entire app.
  */
 :root {
-  /* The main dark background color used behind all content */
-  --bg-color: #0b0c10;
-  /* A semi-transparent dark color used as the background for glass-effect panels */
-  --glass-bg: rgba(31, 33, 40, 0.6);
-  /* A very subtle white border used on glass panels to create a frosted edge */
-  --glass-border: rgba(255, 255, 255, 0.08);
-  /* The primary accent color — a bright cyan/aqua used for highlights and interactive elements */
-  --primary-color: #45f3ff;
-  /* The secondary accent color — a vibrant purple used for gradients and accents */
-  --accent-color: #7b2cbf;
-  /* The main text color — pure white for maximum readability on dark backgrounds */
-  --text-primary: #ffffff;
-  /* A muted/dimmed text color — a light gray used for secondary or less important text */
-  --text-secondary: #a0a5b1;
-  /* A bright green color used to indicate success states (e.g., completed tasks, passing output) */
-  --success-color: #00ff88;
+  /* Clean Professional Light Theme */
+  --bg-color: #f8fafc;
+  --card-bg: #ffffff;
+  --glass-bg: #ffffff;
+  --glass-border: #e2e8f0;
+  --primary-color: #2563eb;
+  --accent-color: #4f46e5;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+  --success-color: #059669;
+  --danger-color: #dc2626;
 }
 
 /* 
@@ -51,27 +47,14 @@
 }
 
 /* 
- * Body — Styles for the <body> element, which wraps all visible page content.
- * Sets the global font, dark background with decorative gradient blobs, and locks
- * the viewport so the page itself doesn't scroll (individual panels scroll instead).
+ * Body — Professional clean white canvas without dots
  */
 body {
-  /* Sets the primary font to "Inter"; falls back to any sans-serif font if Inter isn't available */
-  font-family: 'Inter', sans-serif;
-  /* Applies the dark background color defined in our custom properties */
-  background-color: var(--bg-color);
-  /* Creates two soft, circular gradient "blobs" layered on top of the background color:
-     - First blob: a purple glow positioned 15% from left, 50% from top
-     - Second blob: a cyan glow positioned 85% from left, 30% from top
-     These add visual depth and a futuristic atmosphere without any images. */
-  background-image: 
-    radial-gradient(circle at 15% 50%, rgba(123, 44, 191, 0.15), transparent 25%),
-    radial-gradient(circle at 85% 30%, rgba(69, 243, 255, 0.1), transparent 25%);
-  /* Sets the default text color for the entire page to white */
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #f8fafc;
+  background-image: none;
   color: var(--text-primary);
-  /* Makes the body exactly as tall as the browser window (viewport height) */
   height: 100vh;
-  /* Prevents the body from scrolling — content overflow is handled by inner containers */
   overflow: hidden;
 }
 
@@ -90,28 +73,15 @@ body {
 }
 
 /* =========================================================================
-   GLASSMORPHISM UTILITIES
-   Glassmorphism is a modern design trend that makes panels look like frosted
-   glass — semi-transparent backgrounds with a blur effect behind them.
+   CARDS & PANELS
+   Clean, modern professional cards with crisp borders and subtle shadows.
    ========================================================================= */
 
-/* 
- * Glass Panel — A reusable class that gives any element a frosted-glass appearance.
- * Apply this class to any container that should look like a translucent card.
- */
 .glass-panel {
-  /* Sets a semi-transparent dark background so content behind it is partially visible */
-  background: var(--glass-bg);
-  /* Blurs whatever is behind this element by 12 pixels, creating the frosted glass effect */
-  backdrop-filter: blur(12px);
-  /* Same blur effect but for Safari browsers, which require the -webkit- prefix */
-  -webkit-backdrop-filter: blur(12px);
-  /* Adds a subtle white border to define the panel's edges against the dark background */
-  border: 1px solid var(--glass-border);
-  /* Rounds the corners of the panel by 16 pixels for a soft, modern look */
-  border-radius: 16px;
-  /* Adds a large, soft shadow behind the panel to make it appear elevated/floating */
-  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
 }
 
 /* =========================================================================
@@ -828,68 +798,37 @@ nav li.active {
 }
 /* PREMIUM UX/UI ENHANCEMENTS */
 
-/* Animated Background Blobs */
-@keyframes pulse-blobs {
-  0% {
-    background-image: 
-      radial-gradient(circle at 15% 50%, rgba(123, 44, 191, 0.15), transparent 30%),
-      radial-gradient(circle at 85% 30%, rgba(69, 243, 255, 0.1), transparent 30%);
-  }
-  50% {
-    background-image: 
-      radial-gradient(circle at 20% 45%, rgba(123, 44, 191, 0.25), transparent 40%),
-      radial-gradient(circle at 80% 35%, rgba(69, 243, 255, 0.2), transparent 40%);
-  }
-  100% {
-    background-image: 
-      radial-gradient(circle at 15% 50%, rgba(123, 44, 191, 0.15), transparent 30%),
-      radial-gradient(circle at 85% 30%, rgba(69, 243, 255, 0.1), transparent 30%);
-  }
-}
-body {
-  animation: pulse-blobs 10s infinite ease-in-out;
-}
-
-/* Glass Panel Hover Dynamics */
+/* CLEAN EXECUTIVE PANEL STYLES */
 .glass-panel {
-  transition: transform 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275), box-shadow 0.4s ease;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 .glass-panel:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 12px 40px 0 rgba(69, 243, 255, 0.15), 0 0 20px rgba(123, 44, 191, 0.1);
-  border: 1px solid rgba(69, 243, 255, 0.3);
+  transform: translateY(-2px);
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
+  border-color: #cbd5e1;
 }
 
 /* Enhanced Buttons */
 .run-btn {
   position: relative;
   overflow: hidden;
-}
-.run-btn::before {
-  content: '';
-  position: absolute;
-  top: 0; left: -100%;
-  width: 50%; height: 100%;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);
-  transition: 0.5s;
-}
-.run-btn:hover::before {
-  left: 100%;
+  transition: all 0.2s ease;
 }
 
-/* Custom Scrollbar for the whole app */
+/* Custom Clean Scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
+  height: 8px;
 }
 ::-webkit-scrollbar-track {
   background: var(--bg-color); 
 }
 ::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, var(--accent-color), var(--primary-color)); 
+  background: #cbd5e1; 
   border-radius: 10px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: linear-gradient(180deg, var(--primary-color), var(--accent-color)); 
+  background: #94a3b8; 
 }
 
 /* UI Redesign Updates */

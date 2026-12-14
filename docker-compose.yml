@@ -1,139 +1,151 @@
-# Specify the version of the Docker Compose file format
-version: '3.8'
-
 services:
-  # The RabbitMQ service: acts as a message broker between the API and the workers
   rabbitmq:
-    image: rabbitmq:3-management # Use the official image that includes a web management UI
-    ports:
-      - "5672:5672" # Port for AMQP protocol (how our apps talk to it)
-      - "15672:15672" # Port for the web management interface
+    image: rabbitmq:3.13-management
     environment:
-      RABBITMQ_DEFAULT_USER: guest # Default username
-      RABBITMQ_DEFAULT_PASS: guest # Default password
-    networks:
-      - quantum_network # Connect to our custom network
-
-  # The Redis service: an in-memory data store (available for future caching/sessions)
-  redis:
-    image: redis:alpine # Use a lightweight alpine linux version of redis
-    ports:
-      - "6379:6379" # Default redis port
-    networks:
-      - quantum_network
-
-  # The MongoDB service: our primary database for storing courses, users, and jobs
-  mongodb:
-    image: mongo:4.4 # Use the official latest mongo image
-    ports:
-      - "27017:27017" # Default mongo port
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: root # Admin username
-      MONGO_INITDB_ROOT_PASSWORD: examplepassword # Admin password
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?Set RABBITMQ_USER in .env}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD in .env}
     volumes:
-      - mongodb_data:/data/db # Persist database data to a volume so it isn't lost on restart
-    networks:
-      - quantum_network
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [broker_network]
 
-  # The API Gateway service: our Node.js backend server
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    networks: [backend_network]
+
   api-gateway:
     build:
-      context: ./api-gateway # Look in the api-gateway folder for the Dockerfile
+      context: ./api-gateway
       dockerfile: Dockerfile
-    deploy:
-      replicas: 3
     environment:
-      - PORT=4000
-      - MONGO_URI=mongodb://root:examplepassword@mongodb:27017/quantumedge?authSource=admin
-      - REDIS_URL=redis://redis:6379
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
-      - JWT_SECRET=supersecretkey
+      PORT: 4000
+      NODE_ENV: production
+      MONGO_URI: ${MONGO_URI:?Set MONGO_URI in .env}
+      REDIS_URL: redis://redis:6379
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
+      FIREBASE_SERVICE_ACCOUNT: ${FIREBASE_SERVICE_ACCOUNT:-}
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID:?Set FIREBASE_PROJECT_ID in .env}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:?Set ALLOWED_ORIGINS in .env}
+      TRUST_PROXY_HOPS: 1
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
     depends_on:
-      - mongodb # Wait for mongodb to start before starting this
-      - redis # Wait for redis to start
-      - rabbitmq # Wait for rabbitmq to start
-    networks:
-      - quantum_network
+      redis: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/ready').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+    networks: [backend_network, broker_network, edge_network]
 
-  # The Python Simulation Worker: listens to RabbitMQ and executes Qiskit code
   simulation-worker:
-    build:
-      context: ./simulation-worker
-      dockerfile: Dockerfile
+    build: ./simulation-worker
     environment:
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
     depends_on:
-      - rabbitmq
-    volumes:
-      # Mount the Docker socket so this container can spawn child containers (Docker-out-of-Docker)
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks:
-      - quantum_network
+      rabbitmq: { condition: service_healthy }
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=512m"]
+    pids_limit: 64
+    mem_limit: 1g
+    cpus: 1.0
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [broker_network]
 
-  # The C++ Simulation Worker: listens to RabbitMQ and executes QuEST code
   cpp-worker:
-    build:
-      context: ./cpp-worker
-      dockerfile: Dockerfile
+    build: ./cpp-worker
     environment:
-      - RABBITMQ_URL=amqp://guest:guest@rabbitmq:5672
+      RABBITMQ_URL: ${RABBITMQ_URL:?Set RABBITMQ_URL in .env}
     depends_on:
-      - rabbitmq
-    volumes:
-      # Mount the Docker socket so this container can spawn child containers for compiling C++
-      - /var/run/docker.sock:/var/run/docker.sock
-    networks:
-      - quantum_network
+      rabbitmq: { condition: service_healthy }
+    read_only: true
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=512m"]
+    pids_limit: 64
+    mem_limit: 1g
+    cpus: 1.0
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    networks: [broker_network]
 
   yjs-server:
-    build:
-      context: ./yjs-server
-      dockerfile: Dockerfile
-    networks:
-      - quantum_network
+    build: ./yjs-server
+    restart: unless-stopped
+    networks: [edge_network]
 
-  # The Frontend service: our React web application
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    ports:
-      - "5173:5173" # Expose the Vite dev server port
-    env_file:
-      - ./frontend/.env
-    networks:
-      - quantum_network
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY:-}
+        VITE_FIREBASE_AUTH_DOMAIN: ${VITE_FIREBASE_AUTH_DOMAIN:-}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID:-}
+        VITE_FIREBASE_STORAGE_BUCKET: ${VITE_FIREBASE_STORAGE_BUCKET:-}
+        VITE_FIREBASE_MESSAGING_SENDER_ID: ${VITE_FIREBASE_MESSAGING_SENDER_ID:-}
+        VITE_FIREBASE_APP_ID: ${VITE_FIREBASE_APP_ID:-}
+        VITE_RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:-}
+    restart: unless-stopped
+    networks: [edge_network]
 
-  # NGINX Reverse Proxy for SSL
   nginx:
-    image: nginx:alpine
+    image: nginx:1.27-alpine
     ports:
       - "80:80"
       - "443:443"
     volumes:
       - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
       - /etc/letsencrypt:/etc/letsencrypt:ro
-      - /var/www/certbot:/var/www/certbot
+      - /var/www/certbot:/var/www/certbot:ro
     depends_on:
       - api-gateway
       - frontend
-    networks:
-      - quantum_network
+    restart: unless-stopped
+    networks: [edge_network]
 
-  # TURN Server for WebRTC corporate network bypass
   turn-server:
-    image: coturn/coturn
+    image: coturn/coturn:4.6
     ports:
-      - "3478:3478"
+      - "3478:3478/tcp"
       - "3478:3478/udp"
-    command: -n --log-file=stdout --min-port=49152 --max-port=65535 --user=quantum:edge --realm=quantumedge.local --verbose
-    networks:
-      - quantum_network
-# Define the custom network that allows all services to communicate using their names as hostnames
+      - "49152-49252:49152-49252/udp"
+    command: ["-n", "--log-file=stdout", "--min-port=49152", "--max-port=49252", "--user=${TURN_USERNAME:?Set TURN_USERNAME in .env}:${TURN_PASSWORD:?Set TURN_PASSWORD in .env}", "--realm=quantumedge.local"]
+    restart: unless-stopped
+    networks: [edge_network]
+
 networks:
-  quantum_network:
+  backend_network:
+    internal: true
+    driver: bridge
+  broker_network:
+    internal: true
+    driver: bridge
+  edge_network:
     driver: bridge
 
-# Define the persistent volume for MongoDB
 volumes:
-  mongodb_data:
+  rabbitmq_data:
+  redis_data:

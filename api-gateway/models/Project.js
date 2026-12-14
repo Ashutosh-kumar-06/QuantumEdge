@@ -22,7 +22,7 @@ const ProjectSchema = new mongoose.Schema({
   },
   author: {
     type: String,
-    required: false,
+    required: true,
     index: true
   },
   createdAt: {

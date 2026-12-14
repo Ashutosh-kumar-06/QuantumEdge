@@ -29,6 +29,7 @@ class TestPythonWorkerSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.src = _read(os.path.join("simulation-worker", "worker.py"))
+        cls.sandbox = _read(os.path.join("simulation-worker", "sandbox_runner.py"))
 
     # --- imports ---
     def test_imports_pika(self):
@@ -41,12 +42,12 @@ class TestPythonWorkerSource(unittest.TestCase):
 
     def test_imports_qiskit(self):
         self.assertTrue(
-            "from qiskit" in self.src or "import qiskit" in self.src,
+            "from qiskit" in self.sandbox or "import qiskit" in self.sandbox,
             "Python worker must import qiskit")
 
     def test_imports_qiskit_aer(self):
         self.assertTrue(
-            "from qiskit_aer" in self.src or "import qiskit_aer" in self.src,
+            "from qiskit_aer" in self.sandbox or "import qiskit_aer" in self.sandbox,
             "Python worker must import qiskit_aer")
 
     # --- queue ---
@@ -61,8 +62,13 @@ class TestPythonWorkerSource(unittest.TestCase):
 
     # --- circuit diagram ---
     def test_generates_circuit_diagram(self):
-        self.assertIn("qc.draw('text')", self.src,
+        self.assertIn("qc.draw('text')", self.sandbox,
                        "Python worker must call qc.draw('text') for diagram")
+
+    def test_child_uses_limits_and_drops_privileges(self):
+        self.assertIn("RLIMIT_CPU", self.src)
+        self.assertIn("os.setuid(65534)", self.src)
+        self.assertIn("env=clean_env", self.src)
 
 
 class TestCppWorkerSource(unittest.TestCase):
@@ -71,6 +77,7 @@ class TestCppWorkerSource(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.src = _read(os.path.join("cpp-worker", "worker.py"))
+        cls.sandbox = _read(os.path.join("cpp-worker", "sandbox_runner.py"))
 
     # --- imports ---
     def test_imports_subprocess(self):
@@ -97,25 +104,22 @@ class TestCppWorkerSource(unittest.TestCase):
 
     # --- g++ + QuEST ---
     def test_compiles_with_gpp(self):
-        self.assertIn('"g++"', self.src,
+        self.assertIn('"g++"', self.sandbox,
                        "C++ worker must compile with g++")
 
     def test_links_quest(self):
         self.assertTrue(
-            "-lQuEST" in self.src or "QuEST" in self.src,
+            "-lQuEST" in self.sandbox or "QuEST" in self.sandbox,
             "C++ worker must link the QuEST library")
 
     # --- timeouts ---
     def test_compile_timeout_15s(self):
-        # Look for timeout=15 on the compile subprocess call
-        compile_section = self.src[:self.src.index("# Execute")]
-        self.assertIn("timeout=15", compile_section,
-                       "C++ worker must have 15s compile timeout")
+        self.assertIn("timeout=15", self.src,
+                       "C++ worker must have a bounded process timeout")
 
     def test_exec_timeout_10s(self):
-        exec_section = self.src[self.src.index("# Execute"):]
-        self.assertIn("timeout=10", exec_section,
-                       "C++ worker must have 10s execution timeout")
+        self.assertIn("os.killpg(process.pid, signal.SIGKILL)", self.src,
+                       "C++ worker must terminate timed-out process groups")
 
 
 # =====================================================================
@@ -166,9 +170,9 @@ class TestApiGatewayDockerfile(unittest.TestCase):
     def setUpClass(cls):
         cls.src = _read(os.path.join("api-gateway", "Dockerfile"))
 
-    def test_base_image_node18_alpine(self):
-        self.assertIn("node:18-alpine", self.src,
-                       "API gateway Dockerfile must use node:18-alpine")
+    def test_uses_lockfile_install(self):
+        self.assertIn("npm ci", self.src,
+                       "API gateway must use its lockfile")
 
 
 class TestFrontendDockerfile(unittest.TestCase):
@@ -178,9 +182,10 @@ class TestFrontendDockerfile(unittest.TestCase):
     def setUpClass(cls):
         cls.src = _read(os.path.join("frontend", "Dockerfile"))
 
-    def test_base_image_node18_alpine(self):
-        self.assertIn("node:18-alpine", self.src,
-                       "Frontend Dockerfile must use node:18-alpine")
+    def test_builds_static_frontend_with_lockfile(self):
+        self.assertIn("npm ci", self.src)
+        self.assertIn("npm run build", self.src)
+        self.assertIn("FROM nginx:", self.src)
 
 
 # =====================================================================
@@ -195,26 +200,26 @@ class TestPythonWorkerRequirements(unittest.TestCase):
         cls.src = _read(os.path.join("simulation-worker", "requirements.txt"))
         cls.lines = [l.strip() for l in cls.src.splitlines() if l.strip()]
 
-    def _has_dep(self, name: str, min_version: str) -> bool:
-        """Check that a dependency with >= min_version exists."""
+    def _has_dep(self, name: str, version: str) -> bool:
+        """Check that a dependency is pinned to an exact version."""
         for line in self.lines:
             if line.startswith(name):
-                match = re.search(r">=\s*([\d.]+)", line)
-                if match and match.group(1) == min_version:
+                match = re.search(r"==\s*([\d.]+)", line)
+                if match and match.group(1) == version:
                     return True
         return False
 
     def test_requires_qiskit(self):
-        self.assertTrue(self._has_dep("qiskit", "1.0.0"),
-                        "Must require qiskit>=1.0.0")
+        self.assertTrue(self._has_dep("qiskit", "1.2.4"),
+                        "Must pin qiskit")
 
     def test_requires_qiskit_aer(self):
-        self.assertTrue(self._has_dep("qiskit-aer", "0.14.0"),
-                        "Must require qiskit-aer>=0.14.0")
+        self.assertTrue(self._has_dep("qiskit-aer", "0.15.1"),
+                        "Must pin qiskit-aer")
 
     def test_requires_pika(self):
-        self.assertTrue(self._has_dep("pika", "1.3.0"),
-                        "Must require pika>=1.3.0")
+        self.assertTrue(self._has_dep("pika", "1.3.2"),
+                        "Must pin pika")
 
 
 class TestCppWorkerRequirements(unittest.TestCase):
@@ -225,17 +230,17 @@ class TestCppWorkerRequirements(unittest.TestCase):
         cls.src = _read(os.path.join("cpp-worker", "requirements.txt"))
         cls.lines = [l.strip() for l in cls.src.splitlines() if l.strip()]
 
-    def _has_dep(self, name: str, min_version: str) -> bool:
+    def _has_dep(self, name: str, version: str) -> bool:
         for line in self.lines:
             if line.startswith(name):
-                match = re.search(r">=\s*([\d.]+)", line)
-                if match and match.group(1) == min_version:
+                match = re.search(r"==\s*([\d.]+)", line)
+                if match and match.group(1) == version:
                     return True
         return False
 
     def test_requires_pika(self):
-        self.assertTrue(self._has_dep("pika", "1.3.0"),
-                        "Must require pika>=1.3.0")
+        self.assertTrue(self._has_dep("pika", "1.3.2"),
+                        "Must pin pika")
 
 
 # =====================================================================

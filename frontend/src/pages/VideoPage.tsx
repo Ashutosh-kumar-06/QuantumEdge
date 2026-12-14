@@ -5,9 +5,12 @@ const SharedEditor = lazy(() => import('../components/SharedEditor'));
 const SharedWhiteboard = lazy(() => import('../components/SharedWhiteboard'));
 import MultiplayerVideoCall from '../components/MultiplayerVideoCall';
 import HostControls from '../components/HostControls';
+import { auth } from '../firebase';
 
 const socket: Socket = io(import.meta.env.VITE_API_URL || '', {
   path: '/socket.io',
+  auth: (callback) => { const currentUser = auth?.currentUser; if (currentUser) currentUser.getIdToken().then(token => callback({ token })).catch(() => callback({})); else callback({}); },
+  autoConnect: false,
   transports: ['websocket']
 });
 
@@ -15,11 +18,12 @@ export default function VideoPage() {
   const { roomId } = useParams<{ roomId: string }>();
   const socketRoomId = `video_${roomId}`;
   const navigate = useNavigate();
-  const [user, setUser] = useState<{email: string} | null>(null);
+  const [user, setUser] = useState<{email: string; uid?: string} | null>(null);
   const [roomState, setRoomState] = useState<any>(null);
 
   const [isEditorMinimized, setIsEditorMinimized] = useState(false);
   const [isPanelMinimized, setIsPanelMinimized] = useState(false);
+  const [isTerminalMinimized, setIsTerminalMinimized] = useState(false);
   const [viewMode, setViewMode] = useState<'code' | 'whiteboard'>('code');
 
   useEffect(() => {
@@ -28,7 +32,12 @@ export default function VideoPage() {
       try {
         const parsed = JSON.parse(savedUser);
         setUser(parsed);
-        socket.emit('join_meeting', { roomId: socketRoomId, username: parsed.email });
+        auth?.authStateReady().then(() => {
+          if (!auth?.currentUser) return;
+          socket.once('connect', () => socket.emit('join_meeting', { roomId: socketRoomId }));
+          if (!socket.connected) socket.connect();
+          else socket.emit('join_meeting', { roomId: socketRoomId });
+        });
       } catch (e) {}
     }
   }, [socketRoomId]);
@@ -66,14 +75,42 @@ export default function VideoPage() {
     setOutput({ status: 'Executing on cluster...' });
     
     try {
+      const token = await auth?.currentUser?.getIdToken();
+      if (!token) throw new Error('Sign in to run a simulation.');
       const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/simulate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
         body: JSON.stringify({ files, mainFile: activeFile, language, noiseModel })
       });
       const data = await res.json();
-      setOutput(data);
-      socket.emit('terminal_output', { roomId: socketRoomId, output: data });
+      if (!res.ok) throw new Error(data.error || `Simulation request failed (${res.status})`);
+      if (!data.jobId) throw new Error(data.error || 'The simulation could not be queued.');
+
+      setOutput({ status: 'Queued — waiting for a worker…' });
+      const result = await new Promise<any>((resolve, reject) => {
+        const finish = (value: any, error?: Error) => {
+          clearTimeout(timeout);
+          socket.off('job_status', onStatus);
+          socket.off('job_result', onResult);
+          error ? reject(error) : resolve(value);
+        };
+        const onStatus = ({ status }: { status: string }) => setOutput({ status });
+        const onResult = (job: any) => {
+          if (job.status === 'failed') {
+            finish({ error: job.result?.error || 'Simulation failed.' });
+          } else {
+            finish({ ...job.result, status: 'success' });
+          }
+        };
+        const timeout = setTimeout(() => finish(null, new Error('Simulation timed out while waiting for the worker.')), 60000);
+        socket.on('job_status', onStatus);
+        socket.on('job_result', onResult);
+        socket.emit('subscribe_job', data.jobId, (ack: any) => {
+          if (ack?.error) finish(null, new Error(ack.error));
+        });
+      });
+      setOutput(result);
+      socket.emit('terminal_output', { roomId: socketRoomId, output: result });
     } catch (e: any) {
       const err = { error: e.message };
       setOutput(err);
@@ -88,14 +125,15 @@ export default function VideoPage() {
         <div className="glass-panel" style={{ padding: '3rem', textAlign: 'center', maxWidth: '400px' }}>
           <h2 style={{ marginBottom: '1rem' }}>Sign In Required</h2>
           <p style={{ color: 'var(--text-muted)', marginBottom: '2rem' }}>You must be signed in to join a Video Meeting.</p>
-          <button className="run-btn" onClick={() => navigate('/auth')} style={{ background: 'var(--primary)', color: '#000', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>Go to Sign In</button>
+          <button className="run-btn" onClick={() => navigate('/auth')} style={{ background: 'var(--primary)', color: '#ffffff', border: 'none', padding: '0.6rem 1.5rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, boxShadow: '0 1px 2px rgba(37,99,235,0.2)' }}>Go to Sign In</button>
         </div>
       </div>
     );
   }
 
-  const isOwner = roomState?.owner === user.email;
-  const myPermissions = roomState?.participants?.[user.email] || { canEdit: false, canMic: false, canCam: false };
+  const roomIdentity = user.uid || user.email;
+  const isOwner = roomState?.owner === roomIdentity;
+  const myPermissions = roomState?.participants?.[roomIdentity] || { canEdit: false, canMic: false, canCam: false };
   const canEdit = isOwner || myPermissions.canEdit;
   const canMic = isOwner || myPermissions.canMic;
   const canCam = isOwner || myPermissions.canCam;
@@ -106,12 +144,12 @@ export default function VideoPage() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: 'calc(100vh - 60px)', width: '100%', overflow: 'hidden' }}>
-      <div className="lab-header" style={{ padding: '0.5rem 1rem', background: 'rgba(0,0,0,0.2)', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0, fontSize: '1.2rem' }}>Video Meeting Room: <span style={{ color: 'var(--primary)' }}>{roomId}</span></h2>
-        <button onClick={() => navigate('/')} style={{ background: '#444', color: '#fff', border: 'none', padding: '0.4rem 1rem', borderRadius: '4px', cursor: 'pointer' }}>Leave Room</button>
+      <div className="lab-header glass-panel" style={{ padding: '0.6rem 1.25rem', margin: '0 0.5rem 0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h2 style={{ margin: 0, fontSize: '1.1rem' }}>Video Room: <span style={{ color: 'var(--primary)', fontWeight: 700 }}>{roomId}</span></h2>
+        <button onClick={() => navigate('/')} style={{ background: '#f1f5f9', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 1rem', borderRadius: '6px', cursor: 'pointer', fontWeight: 500 }}>Leave Room</button>
       </div>
 
-      <HostControls roomState={roomState} currentUser={user.email} onUpdatePermission={handleUpdatePermission} />
+      <HostControls roomState={roomState} currentUser={roomIdentity} onUpdatePermission={handleUpdatePermission} />
 
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         
@@ -124,23 +162,23 @@ export default function VideoPage() {
         {!isEditorMinimized && (
           <div className="glass-panel smooth-transition" style={{ flex: isPanelMinimized ? 1 : 1, display: 'flex', flexDirection: 'column', margin: '0 0.5rem', overflow: 'hidden' }}>
             {/* Execution Bar */}
-            <div style={{ display: 'flex', gap: '1rem', padding: '0.5rem 1rem', background: 'rgba(0,0,0,0.4)', borderBottom: '1px solid rgba(255,255,255,0.05)', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', gap: '1rem', padding: '0.5rem 1rem', background: '#f8fafc', borderBottom: '1px solid var(--border-color)', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
-                <div style={{ display: 'flex', background: 'rgba(255,255,255,0.05)', borderRadius: '8px', overflow: 'hidden' }}>
-                  <button onClick={() => setViewMode('code')} className="smooth-transition" style={{ background: viewMode === 'code' ? 'var(--primary-color)' : 'transparent', color: viewMode === 'code' ? '#000' : '#fff', border: 'none', padding: '0.4rem 1rem', cursor: 'pointer', fontWeight: 'bold' }}>Code</button>
-                  <button onClick={() => setViewMode('whiteboard')} className="smooth-transition" style={{ background: viewMode === 'whiteboard' ? 'var(--primary-color)' : 'transparent', color: viewMode === 'whiteboard' ? '#000' : '#fff', border: 'none', padding: '0.4rem 1rem', cursor: 'pointer', fontWeight: 'bold' }}>Whiteboard</button>
+                <div style={{ display: 'flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px', overflow: 'hidden' }}>
+                  <button onClick={() => setViewMode('code')} className="smooth-transition" style={{ background: viewMode === 'code' ? 'var(--primary)' : 'transparent', color: viewMode === 'code' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.9rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}>Code</button>
+                  <button onClick={() => setViewMode('whiteboard')} className="smooth-transition" style={{ background: viewMode === 'whiteboard' ? 'var(--primary)' : 'transparent', color: viewMode === 'whiteboard' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.9rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}>Whiteboard</button>
                 </div>
                 
                 {viewMode === 'code' && (
                   <>
-                    <select value={language} onChange={e => setLanguage(e.target.value as any)} style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '8px', outline: 'none' }}>
-                      <option value="python" style={{ background: '#000' }}>Qiskit (Python)</option>
-                      <option value="cpp" style={{ background: '#000' }}>QuEST (C++)</option>
+                    <select value={language} onChange={e => setLanguage(e.target.value as any)} style={{ background: '#ffffff', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 0.8rem', borderRadius: '6px', outline: 'none' }}>
+                      <option value="python">Qiskit (Python)</option>
+                      <option value="cpp">QuEST (C++)</option>
                     </select>
-                    <select value={noiseModel} onChange={e => setNoiseModel(e.target.value as any)} style={{ background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', padding: '0.4rem', borderRadius: '8px', outline: 'none' }}>
-                      <option value="ideal" style={{ background: '#000' }}>Ideal (No Noise)</option>
-                      <option value="depolarizing" style={{ background: '#000' }}>Depolarizing Noise</option>
-                      <option value="thermal" style={{ background: '#000' }}>Thermal Relaxation</option>
+                    <select value={noiseModel} onChange={e => setNoiseModel(e.target.value as any)} style={{ background: '#ffffff', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 0.8rem', borderRadius: '6px', outline: 'none' }}>
+                      <option value="ideal">Ideal (No Noise)</option>
+                      <option value="depolarizing">Depolarizing Noise</option>
+                      <option value="thermal">Thermal Relaxation</option>
                     </select>
                     <button onClick={runSimulation} disabled={running || !canEdit} className="run-btn" style={{ cursor: (running || !canEdit) ? 'not-allowed' : 'pointer', opacity: (running || !canEdit) ? 0.7 : 1 }}>
                       {running ? 'Running...' : 'Run Simulation'}
@@ -151,7 +189,7 @@ export default function VideoPage() {
               <button onClick={() => setIsEditorMinimized(true)} style={{ background: 'transparent', color: '#888', border: 'none', cursor: 'pointer', fontSize: '1.2rem', padding: '0 0.5rem' }}>[-]</button>
             </div>
             
-            <div style={{ flex: 1, position: 'relative' }}>
+            <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
               <Suspense fallback={<div style={{ padding: 20, color: '#38bdf8' }}>Loading Workspace...</div>}>
                 {viewMode === 'code' ? (
                   <SharedEditor socket={socket} roomId={socketRoomId!} readOnly={!canEdit} username={user.email} onFilesChange={setFiles} onActiveFileChange={setActiveFile} />
@@ -161,22 +199,21 @@ export default function VideoPage() {
               </Suspense>
             </div>
 
-            {/* Terminal Pane */}
-            <div className="terminal" style={{ height: '30%', borderTop: '1px solid rgba(255,255,255,0.05)', background: 'rgba(0,0,0,0.6)', padding: '1rem', overflowY: 'auto', borderRadius: '0 0 16px 16px' }}>
-              {output ? (
-                <>
-                  {output.output && output.output.trim() !== '' && (
-                    <div style={{ color: '#ccc', marginBottom: '0.5rem' }}>{output.output}</div>
-                  )}
-                  {output.error && (
-                    <div style={{ color: '#ff5555' }}>{output.error}</div>
-                  )}
-                  {output.status && !output.error && (!output.output || output.output.trim() === '') && (
-                    <div style={{ color: '#888' }}>{output.status}</div>
-                  )}
-                </>
-              ) : (
-                <div style={{ color: '#666' }}>Terminal Output...</div>
+            {/* Compact output pane with a clear empty state and circuit results. */}
+            <div className="terminal" style={{ flex: `0 0 ${isTerminalMinimized ? '44px' : '210px'}`, minHeight: isTerminalMinimized ? '44px' : '150px', display: 'flex', flexDirection: 'column', borderTop: '1px solid #334155', background: '#0b1220', padding: 0, overflow: 'hidden', borderRadius: '0 0 16px 16px' }}>
+              <div style={{ height: '44px', flex: '0 0 44px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 1rem', color: '#e2e8f0', borderBottom: isTerminalMinimized ? 'none' : '1px solid #1e293b' }}>
+                <strong style={{ fontSize: '0.85rem' }}>Terminal</strong>
+                <button onClick={() => setIsTerminalMinimized(value => !value)} aria-label={isTerminalMinimized ? 'Expand terminal' : 'Collapse terminal'} style={{ background: '#172033', color: '#cbd5e1', border: '1px solid #334155', borderRadius: '6px', padding: '0.25rem 0.55rem', cursor: 'pointer' }}>{isTerminalMinimized ? 'Expand' : 'Collapse'}</button>
+              </div>
+              {!isTerminalMinimized && (
+                <div style={{ flex: 1, minHeight: 0, padding: '0.75rem 1rem', overflowY: 'auto', color: '#cbd5e1', fontSize: '0.85rem' }}>
+                  {!output && <div style={{ color: '#94a3b8' }}>Run a simulation to see output, measurement counts, and the circuit diagram here.</div>}
+                  {output?.status && <div style={{ color: '#93c5fd', marginBottom: '0.5rem' }}>{output.status}</div>}
+                  {output?.error && <div role="alert" style={{ color: '#fca5a5', whiteSpace: 'pre-wrap' }}>{output.error}</div>}
+                  {output?.output?.trim?.() && <pre style={{ margin: '0 0 0.5rem', whiteSpace: 'pre-wrap', font: 'inherit' }}>{output.output}</pre>}
+                  {output?.counts && <div style={{ marginBottom: '0.5rem' }}><strong style={{ color: '#e2e8f0' }}>Measurements:</strong> <code>{JSON.stringify(output.counts)}</code></div>}
+                  {output?.diagram && <pre style={{ margin: 0, color: '#a5b4fc', whiteSpace: 'pre-wrap', overflowX: 'auto' }}>{output.diagram}</pre>}
+                </div>
               )}
             </div>
           </div>

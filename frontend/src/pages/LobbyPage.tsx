@@ -19,7 +19,8 @@ export default function LobbyPage({ type }: LobbyPageProps) {
   };
 
   const handleCreate = () => {
-    const newRoomId = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const roomBytes = crypto.getRandomValues(new Uint8Array(16));
+    const newRoomId = Array.from(roomBytes, value => value.toString(16).padStart(2, '0')).join('');
     if (type === 'chat') {
       navigate(`/chat/${newRoomId}`);
     } else {
@@ -38,14 +39,14 @@ export default function LobbyPage({ type }: LobbyPageProps) {
         </p>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-          <button onClick={handleCreate} className="run-btn" style={{ background: 'var(--primary)', color: '#000', border: 'none', padding: '0.8rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold', fontSize: '1rem' }}>
+          <button onClick={handleCreate} className="run-btn" style={{ background: 'var(--primary)', color: '#ffffff', border: 'none', padding: '0.8rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, fontSize: '1rem', boxShadow: '0 1px 2px rgba(37,99,235,0.2)' }}>
             Create New Room
           </button>
           
-          <div style={{ margin: '1rem 0', color: '#666', display: 'flex', alignItems: 'center' }}>
-            <div style={{ flex: 1, height: '1px', background: '#333' }}></div>
-            <span style={{ padding: '0 1rem' }}>OR</span>
-            <div style={{ flex: 1, height: '1px', background: '#333' }}></div>
+          <div style={{ margin: '1rem 0', color: 'var(--text-muted)', display: 'flex', alignItems: 'center' }}>
+            <div style={{ flex: 1, height: '1px', background: 'var(--border-color)' }}></div>
+            <span style={{ padding: '0 1rem', fontSize: '0.85rem' }}>OR</span>
+            <div style={{ flex: 1, height: '1px', background: 'var(--border-color)' }}></div>
           </div>
 
           <div style={{ display: 'flex', gap: '0.5rem' }}>
@@ -55,9 +56,9 @@ export default function LobbyPage({ type }: LobbyPageProps) {
               value={roomId}
               onChange={(e) => setRoomId(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleJoin()}
-              style={{ flex: 1, background: '#222', color: '#fff', border: '1px solid #444', padding: '0.8rem', borderRadius: '4px' }}
+              style={{ flex: 1, background: '#ffffff', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.8rem', borderRadius: '8px' }}
             />
-            <button onClick={handleJoin} style={{ background: '#333', color: '#fff', border: '1px solid #555', padding: '0.8rem 1.5rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 'bold' }}>
+            <button onClick={handleJoin} style={{ background: '#0f172a', color: '#ffffff', border: 'none', padding: '0.8rem 1.5rem', borderRadius: '8px', cursor: 'pointer', fontWeight: 600, boxShadow: '0 1px 2px rgba(15,23,42,0.1)' }}>
               Join
             </button>
           </div>

@@ -118,9 +118,9 @@ export default function CircuitBuilder({ onCodeGenerated, socket, roomId, userna
   };
 
   return (
-    <div className="circuit-builder" style={{ padding: '1rem', color: '#fff', background: 'transparent', height: '100%', overflow: 'auto' }}>
-      <h3 className="builder-title" style={{ marginTop: 0, marginBottom: '1rem', color: '#64ffda' }}>Visual Circuit Builder</h3>
-      <p style={{ fontSize: '0.8rem', color: '#aaa', marginBottom: '1rem' }}>Click cells to cycle through gates (H, X, Y, Z, S, T).</p>
+    <div className="circuit-builder" style={{ padding: '1rem', color: '#0f172a', background: 'transparent', height: '100%', overflow: 'auto' }}>
+      <h3 className="builder-title" style={{ marginTop: 0, marginBottom: '1rem', color: '#0f766e' }}>Visual Circuit Builder</h3>
+      <p style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '1rem' }}>Click cells to cycle through gates (H, X, Y, Z, S, T).</p>
       
       <div className="builder-grid" style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', overflowX: 'auto', paddingBottom: '1rem' }}>
         {Array(numQubits).fill(null).map((_, q) => (
@@ -160,11 +160,11 @@ export default function CircuitBuilder({ onCodeGenerated, socket, roomId, userna
       </div>
       
       <div className="builder-controls" style={{ marginTop: '2rem', display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-        <button onClick={() => setNumMoments(m => m + 1)} style={{ padding: '0.6rem 1rem', background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>+ Add Moment</button>
-        <button onClick={removeMoment} style={{ padding: '0.6rem 1rem', background: 'rgba(255,255,255,0.05)', color: '#ff6b6b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>- Remove Moment</button>
+        <button onClick={() => setNumMoments(m => m + 1)} style={{ padding: '0.6rem 1rem', background: '#fff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>+ Add Moment</button>
+        <button onClick={removeMoment} style={{ padding: '0.6rem 1rem', background: '#fff1f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>- Remove Moment</button>
         <div style={{ width: '1rem' }}></div>
-        <button className="add-qubit-btn" onClick={() => setNumQubits(q => q + 1)} style={{ padding: '0.6rem 1rem', background: 'rgba(255,255,255,0.05)', color: '#fff', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>+ Add Qubit</button>
-        <button className="remove-qubit-btn" onClick={removeQubit} style={{ padding: '0.6rem 1rem', background: 'rgba(255,255,255,0.05)', color: '#ff6b6b', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>- Remove Qubit</button>
+        <button className="add-qubit-btn" onClick={() => setNumQubits(q => q + 1)} style={{ padding: '0.6rem 1rem', background: '#fff', color: '#334155', border: '1px solid #cbd5e1', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>+ Add Qubit</button>
+        <button className="remove-qubit-btn" onClick={removeQubit} style={{ padding: '0.6rem 1rem', background: '#fff1f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '6px', cursor: 'pointer', transition: 'all 0.2s' }}>- Remove Qubit</button>
       </div>
     </div>
   );

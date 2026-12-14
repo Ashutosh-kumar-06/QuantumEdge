@@ -1,9 +1,11 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { auth } from '../firebase';
 
 interface ProgressContextType {
   completedModules: string[];
   markCompleted: (moduleId: string) => void;
+  toggleCompleted: (moduleId: string) => void;
   isCompleted: (moduleId: string) => boolean;
 }
 
@@ -31,45 +33,34 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
     document.cookie = `quantumEdgeProgress=${JSON.stringify(completedModules)}; path=/; max-age=31536000`;
   }, [completedModules]);
 
-  // Generate or load a unique username for the leaderboard
-  const [username, setUsername] = useState<string>('');
-
-  useEffect(() => {
-    let savedUser = localStorage.getItem('quantumEdgeUser');
-    let displayUsername = '';
-    
-    if (!savedUser) {
-      displayUsername = 'QuantumExplorer_' + Math.floor(Math.random() * 10000);
-      // We don't save it to quantumEdgeUser to avoid overwriting auth state
-    } else {
-      try {
-        const parsed = JSON.parse(savedUser);
-        if (parsed && parsed.email) {
-          displayUsername = parsed.email.split('@')[0];
-        } else {
-          displayUsername = savedUser;
-        }
-      } catch (e) {
-        displayUsername = savedUser;
-      }
-    }
-    setUsername(displayUsername);
-  }, []);
-
   const markCompleted = async (moduleId: string) => {
     setCompletedModules(prev => {
       if (!prev.includes(moduleId)) {
         // Sync with backend asynchronously
-        if (username) {
-          fetch(`${import.meta.env.VITE_API_URL}/api/progress/${username}`, {
+        if (auth?.currentUser) {
+          auth?.currentUser.getIdToken().then(token => fetch(`${import.meta.env.VITE_API_URL}/api/progress/${auth?.currentUser!.uid}`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({ moduleId, completed: true })
-          }).catch(err => console.error("Failed to sync progress:", err));
+          })).catch(err => console.error("Failed to sync progress:", err));
         }
         return [...prev, moduleId];
       }
       return prev;
+    });
+  };
+
+  const toggleCompleted = async (moduleId: string) => {
+    setCompletedModules(prev => {
+      const willBeCompleted = !prev.includes(moduleId);
+      if (auth?.currentUser) {
+        auth?.currentUser.getIdToken().then(token => fetch(`${import.meta.env.VITE_API_URL}/api/progress/${auth?.currentUser!.uid}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ moduleId, completed: willBeCompleted })
+        })).catch(err => console.error("Failed to sync progress:", err));
+      }
+      return willBeCompleted ? [...prev, moduleId] : prev.filter(id => id !== moduleId);
     });
   };
 
@@ -78,7 +69,7 @@ export function ProgressProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <ProgressContext.Provider value={{ completedModules, markCompleted, isCompleted }}>
+    <ProgressContext.Provider value={{ completedModules, markCompleted, toggleCompleted, isCompleted }}>
       {children}
     </ProgressContext.Provider>
   );

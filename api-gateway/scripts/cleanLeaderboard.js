@@ -3,8 +3,8 @@ const User = require('../models/User');
 const ChallengeScore = require('../models/ChallengeScore');
 const { createClient } = require('redis');
 
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://root:examplepassword@127.0.0.1:27017/quantumedge?authSource=admin';
-const REDIS_URL = process.env.REDIS_URL || 'redis://127.0.0.1:6379'; 
+const MONGO_URI = process.env.MONGO_URI;
+const REDIS_URL = process.env.REDIS_URL;
 
 async function cleanData() {
   try {

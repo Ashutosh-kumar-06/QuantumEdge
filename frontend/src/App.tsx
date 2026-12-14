@@ -2,7 +2,7 @@
 // App.tsx — Root Application Component
 // ============================================================================
 
-import { Routes, Route, Link, useLocation, useNavigate, Navigate } from 'react-router-dom';
+import { Routes, Route, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useState, useEffect, Suspense, lazy } from 'react';
 
 const CourseModules = lazy(() => import('./pages/CourseModules'));
@@ -10,6 +10,7 @@ const Tutorial = lazy(() => import('./pages/Tutorial'));
 const Lab = lazy(() => import('./pages/Lab'));
 const Auth = lazy(() => import('./pages/Auth'));
 const LeaderboardPage = lazy(() => import('./pages/LeaderboardPage'));
+const DiscussPage = lazy(() => import('./pages/DiscussPage'));
 const ChatPage = lazy(() => import('./pages/ChatPage'));
 const VideoPage = lazy(() => import('./pages/VideoPage'));
 const LobbyPage = lazy(() => import('./pages/LobbyPage'));
@@ -75,8 +76,8 @@ function App() {
               <li className={location.pathname === '/course_modules' ? 'active' : ''}>
                 <Link to="/course_modules">Modules</Link>
               </li>
-              <li className={location.pathname.startsWith('/chat') ? 'active' : ''}>
-                <Link to="/chat">Group Chat</Link>
+              <li className={location.pathname.startsWith('/discuss') ? 'active' : ''}>
+                <Link to="/discuss">Discuss</Link>
               </li>
               <li className={location.pathname.startsWith('/video') ? 'active' : ''}>
                 <Link to="/video">Group Meet</Link>
@@ -102,11 +103,13 @@ function App() {
             <Routes>
               <Route path="/" element={<Lab />} />
               <Route path="/course_modules" element={<CourseModules />} />
+              <Route path="/modules" element={<CourseModules />} />
+              <Route path="/discuss" element={<DiscussPage />} />
               <Route path="/leaderboard" element={<LeaderboardPage />} />
               <Route path="/auth" element={<Auth />} />
               <Route path="/tutorial/:id" element={<Tutorial />} />
               <Route path="/lab/:id" element={<Lab />} />
-              <Route path="/chat" element={<LobbyPage type="chat" />} />
+              <Route path="/chat" element={<DiscussPage />} />
               <Route path="/video" element={<LobbyPage type="video" />} />
               <Route path="/chat/:roomId" element={<ChatPage />} />
               <Route path="/video/:roomId" element={<VideoPage />} />

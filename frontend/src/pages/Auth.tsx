@@ -50,16 +50,16 @@ export default function Auth() {
         await updateProfile(userCredential.user, { displayName: name || username || email });
         
         // Trigger Welcome Email via Resend backend endpoint
+        const token = await userCredential.user.getIdToken();
         fetch(`${import.meta.env.VITE_API_URL || ''}/api/email/welcome`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, name: name || username })
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }
         }).catch(err => console.error("Welcome email failed", err));
 
       } else {
         await signInWithEmailAndPassword(auth, email, password);
       }
-      localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth.currentUser?.email, uid: auth.currentUser?.uid, provider: 'email' }));
+      localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth?.currentUser?.email, uid: auth?.currentUser?.uid, provider: 'email' }));
       window.dispatchEvent(new Event('userStateChanged'));
       navigate('/');
     } catch (err: any) {
@@ -78,7 +78,7 @@ export default function Auth() {
     try {
       if (provider === 'google') {
         await signInWithPopup(auth, googleProvider);
-        localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth.currentUser?.email, uid: auth.currentUser?.uid, provider }));
+        localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth?.currentUser?.email, uid: auth?.currentUser?.uid, provider }));
         window.dispatchEvent(new Event('userStateChanged'));
         navigate('/');
       }
@@ -89,7 +89,7 @@ export default function Auth() {
 
   const setupRecaptcha = () => {
     if (!window.recaptchaVerifier) {
-      window.recaptchaVerifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
+      window.recaptchaVerifier = new RecaptchaVerifier(auth!, 'recaptcha-container', {
         'size': 'invisible',
       });
     }
@@ -126,7 +126,7 @@ export default function Auth() {
     setError('');
     try {
       await confirmationResult.confirm(otp);
-      localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth.currentUser?.phoneNumber || 'Phone User', uid: auth.currentUser?.uid, provider: 'phone' }));
+      localStorage.setItem('quantumEdgeUser', JSON.stringify({ email: auth?.currentUser?.email || auth?.currentUser?.uid, uid: auth?.currentUser?.uid, provider: 'phone' }));
       window.dispatchEvent(new Event('userStateChanged'));
       navigate('/');
     } catch (err: any) {
@@ -167,7 +167,7 @@ export default function Auth() {
                   value={name}
                   onChange={e => setName(e.target.value)}
                   required
-                  style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff' }}
+                  style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)' }}
                 />
                 <input 
                   type="text" 
@@ -175,7 +175,7 @@ export default function Auth() {
                   value={username}
                   onChange={e => setUsername(e.target.value)}
                   required
-                  style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff' }}
+                  style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)' }}
                 />
               </>
             )}
@@ -185,7 +185,7 @@ export default function Auth() {
               value={email}
               onChange={e => setEmail(e.target.value)}
               required
-              style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff' }}
+              style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)' }}
             />
             <input 
               type="password" 
@@ -193,9 +193,9 @@ export default function Auth() {
               value={password}
               onChange={e => setPassword(e.target.value)}
               required
-              style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff' }}
+              style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)' }}
             />
-            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '24px', padding: '0.8rem' }}>
+            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '8px', padding: '0.8rem' }}>
               {mode === 'login' ? 'Sign In' : 'Sign Up'}
             </button>
           </form>
@@ -211,12 +211,12 @@ export default function Auth() {
               value={phoneNumber}
               onChange={e => setPhoneNumber(e.target.value)}
               required
-              style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff', fontSize: '1.1rem', letterSpacing: '1px' }}
+              style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)', fontSize: '1.1rem', letterSpacing: '1px' }}
             />
-            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '24px', padding: '0.8rem' }}>
+            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '8px', padding: '0.8rem' }}>
               Send Verification Code
             </button>
-            <button type="button" onClick={() => setMode('login')} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', marginTop: '0.5rem' }}>
+            <button type="button" onClick={() => setMode('login')} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', marginTop: '0.5rem', fontWeight: 500 }}>
               Back to Email Login
             </button>
           </form>
@@ -233,12 +233,12 @@ export default function Auth() {
               onChange={e => setOtp(e.target.value)}
               required
               maxLength={6}
-              style={{ padding: '0.8rem', borderRadius: '4px', border: '1px solid rgba(255,255,255,0.2)', background: 'rgba(0,0,0,0.2)', color: '#fff', fontSize: '1.5rem', letterSpacing: '4px', textAlign: 'center' }}
+              style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)', fontSize: '1.5rem', letterSpacing: '4px', textAlign: 'center' }}
             />
-            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '24px', padding: '0.8rem' }}>
+            <button className="start-btn" type="submit" style={{ width: '100%', marginTop: '0.5rem', borderRadius: '8px', padding: '0.8rem' }}>
               Verify Code
             </button>
-            <button type="button" onClick={() => setMode('phone')} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', marginTop: '0.5rem' }}>
+            <button type="button" onClick={() => setMode('phone')} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', cursor: 'pointer', marginTop: '0.5rem', fontWeight: 500 }}>
               Change Phone Number
             </button>
           </form>
@@ -250,20 +250,20 @@ export default function Auth() {
             <div style={{ textAlign: 'center', margin: '1.5rem 0', color: 'var(--text-muted)' }}>
               <span style={{ padding: '0 10px', background: 'var(--panel-bg)' }}>OR</span>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <button onClick={() => handleOAuth('google')} style={{ padding: '0.8rem', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.2)', background: '#fff', color: '#000', fontWeight: 'bold', cursor: 'pointer' }}>
-                Continue with Google
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <button onClick={() => handleOAuth('google')} style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#ffffff', color: 'var(--text)', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 1px 2px rgba(15,23,42,0.05)' }}>
+                <span>🌐</span> Continue with Google
               </button>
-              <button onClick={() => setMode('phone')} style={{ padding: '0.8rem', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.2)', background: 'var(--primary)', color: '#000', fontWeight: 'bold', cursor: 'pointer' }}>
-                Continue with Phone
+              <button onClick={() => setMode('phone')} style={{ padding: '0.8rem', borderRadius: '8px', border: 'none', background: 'var(--primary)', color: '#ffffff', fontWeight: 600, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem', boxShadow: '0 1px 2px rgba(37,99,235,0.2)' }}>
+                <span>📱</span> Continue with Phone
               </button>
             </div>
             
             <div style={{ textAlign: 'center', margin: '1.5rem 0', color: 'var(--text-muted)' }}>
               <span style={{ padding: '0 10px', background: 'var(--panel-bg)' }}>OR</span>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-              <button onClick={() => navigate('/')} style={{ padding: '0.8rem', borderRadius: '24px', border: '1px solid rgba(255,255,255,0.4)', background: 'transparent', color: '#fff', fontWeight: 'bold', cursor: 'pointer' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              <button onClick={() => navigate('/')} style={{ padding: '0.8rem', borderRadius: '8px', border: '1px solid var(--border-color)', background: '#f8fafc', color: 'var(--text)', fontWeight: 600, cursor: 'pointer' }}>
                 Try without signing in (Guest)
               </button>
             </div>
@@ -271,7 +271,7 @@ export default function Auth() {
             <p style={{ textAlign: 'center', marginTop: '2rem', fontSize: '0.9rem' }}>
               {mode === 'login' ? "Don't have an account? " : "Already have an account? "}
               <span 
-                style={{ color: 'var(--primary)', cursor: 'pointer', textDecoration: 'underline' }}
+                style={{ color: 'var(--primary)', cursor: 'pointer', textDecoration: 'underline', fontWeight: 600 }}
                 onClick={() => setMode(mode === 'login' ? 'signup' : 'login')}
               >
                 {mode === 'login' ? 'Sign up' : 'Sign in'}

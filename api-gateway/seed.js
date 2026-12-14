@@ -2,8 +2,8 @@ const mongoose = require('mongoose');
 const Course = require('./models/Course');
 const User = require('./models/User');
 
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://root:examplepassword@localhost:27017/quantumedge?authSource=admin';
-const REDIS_URL = process.env.REDIS_URL || 'redis://redis:6379';
+const MONGO_URI = process.env.MONGO_URI;
+const REDIS_URL = process.env.REDIS_URL;
 const { createClient } = require('redis');
 
 const curriculum = [
@@ -231,9 +231,6 @@ async function seed() {
     await mongoose.connect(MONGO_URI);
     console.log('Connected to MongoDB for seeding');
     
-    // Clear existing data
-    await Course.deleteMany({});
-    await User.deleteMany({});
     const challengeData = {
       'quantum-fundamentals': { title: '1-Qubit Superposition', description: 'Create a superposition state with exactly 1 gate (Hadamard).', metric: 'gates', criteria: { maxGates: 1 } },
       'programming-foundations': { title: 'Python Fibonacci', description: 'Print output.', metric: 'gates', criteria: { maxGates: 100 } },
@@ -258,29 +255,29 @@ async function seed() {
       }
     }
 
-    // Create the course
-    const course = new Course({
-      courseId: 'quantum-dev-101',
-      title: 'IBM Certified Quantum Developer Curriculum',
-      modules: curriculum
-    });
-    
-    // Save the course to the database
-    await course.save();
+    // Upsert only the seeded course so rerunning this script preserves other courses.
+    await Course.findOneAndUpdate(
+      { courseId: 'quantum-dev-101' },
+      { $set: { title: 'IBM Certified Quantum Developer Curriculum', modules: curriculum } },
+      { upsert: true, new: true, runValidators: true }
+    );
     console.log('Curriculum seeded successfully (10 Modules)');
     
-    // Seed a test user
-    const user = new User({
-      username: 'student1',
-      progress: [
-        { moduleId: 'quantum-fundamentals', completed: true, score: 100 },
-        { moduleId: 'programming-foundations', completed: true, score: 100 },
-        { moduleId: 'intro-to-qiskit', completed: true, score: 100 }
-      ]
-    });
-    
-    // Save the user to the database
-    await user.save();
+    // Create the demo user only when absent; preserve existing users and progress.
+    await User.findOneAndUpdate(
+      { username: 'student1' },
+      {
+        $setOnInsert: {
+          username: 'student1',
+          progress: [
+            { moduleId: 'quantum-fundamentals', completed: true, score: 100 },
+            { moduleId: 'programming-foundations', completed: true, score: 100 },
+            { moduleId: 'intro-to-qiskit', completed: true, score: 100 }
+          ]
+        }
+      },
+      { upsert: true, new: true, runValidators: true }
+    );
     console.log('Test user seeded');
     
     // Clear Redis Cache

@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 
 interface FileExplorerProps {
   files: { [filename: string]: string };
@@ -67,7 +67,7 @@ export default function FileExplorer({ files, activeFile, onFileSelect, onFileCr
     }
   };
 
-  const renderNode = (node: FileNode, level: number = 0) => {
+  const renderNode = (node: FileNode, level: number = 0): ReactNode => {
     if (node.name === 'root') {
       return Object.values(node.children).sort((a, b) => {
         if (a.type !== b.type) return a.type === 'folder' ? -1 : 1;

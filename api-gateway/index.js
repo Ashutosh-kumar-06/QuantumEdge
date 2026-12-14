@@ -26,32 +26,46 @@ const User = require('./models/User');
 const Job = require('./models/Job');
 const Project = require('./models/Project');
 const ChallengeScore = require('./models/ChallengeScore');
+const DiscussionPost = require('./models/DiscussionPost');
 
 // Middleware
-const { requireAuth } = require('./middleware/auth');
+const { requireAuth, verifyIdToken, getBearerToken } = require('./middleware/auth');
 const rateLimit = require('express-rate-limit');
+const { createRateLimiter } = require('./middleware/rateLimiter');
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
 const { Resend } = require('resend');
 
-const razorpay = new Razorpay({
-  key_id: process.env.RAZORPAY_KEY_ID || 'rzp_test_placeholder',
-  key_secret: process.env.RAZORPAY_KEY_SECRET || 'rzp_secret_placeholder',
-});
+const razorpay = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? new Razorpay({
+  key_id: process.env.RAZORPAY_KEY_ID,
+  key_secret: process.env.RAZORPAY_KEY_SECRET,
+}) : null;
 
-const resend = new Resend(process.env.RESEND_API_KEY || 're_placeholder');
+const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
 const { parsePagination, buildPaginationMeta } = require('./middleware/paginate');
 
 // Initialize Express & Socket.io
 const app = express();
 const httpServer = createServer(app);
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(origin => origin.trim()).filter(Boolean);
+app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS || 1));
 const io = new Server(httpServer, {
   cors: {
-    origin: '*',
+    origin: allowedOrigins,
+    credentials: true,
   }
 });
-app.use(cors());
+app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json());
+
+io.use(async (socket, next) => {
+  try {
+    socket.data.user = await verifyIdToken(socket.handshake.auth?.token);
+    next();
+  } catch (_) {
+    next(new Error('Unauthorized'));
+  }
+});
 
 // Meeting Rooms State
 const meetingRooms = {};
@@ -63,55 +77,69 @@ io.on('connection', (socket) => {
   // Track user's active meeting room to clean up on disconnect
   let activeMeetingRoom = null;
   let activeUsername = null;
+  const canEditRoom = (roomId) => {
+    const room = meetingRooms[roomId];
+    if (!room) return true;
+    return room.owner === socket.data.user.uid || Boolean(room.participants[socket.data.user.uid]?.canEdit);
+  };
 
-  socket.on('subscribe_job', (jobId) => {
+  socket.on('subscribe_job', async (jobId, acknowledge) => {
+    const job = await Job.findOne({ jobId }).select('ownerUid').lean().catch(() => null);
+    if (!job || job.ownerUid !== socket.data.user.uid) {
+      if (typeof acknowledge === 'function') acknowledge({ error: 'Forbidden' });
+      return;
+    }
     socket.join(jobId);
+    if (typeof acknowledge === 'function') acknowledge({ success: true });
   });
 
   // Multiplayer Rooms
-  socket.on('join_room', ({ roomId, username }) => {
+  socket.on('join_room', ({ roomId }) => {
+    if (!roomId || typeof roomId !== 'string' || roomId.length > 128) return;
     socket.join(roomId);
-    socket.to(roomId).emit('user_joined', { username, socketId: socket.id });
-    console.log(`${username} joined room ${roomId}`);
+    socket.to(roomId).emit('user_joined', { username: socket.data.user.name || socket.data.user.email, socketId: socket.id });
   });
 
-  socket.on('leave_room', ({ roomId, username }) => {
+  socket.on('leave_room', ({ roomId }) => {
     socket.leave(roomId);
-    socket.to(roomId).emit('user_left', { username, socketId: socket.id });
+    socket.to(roomId).emit('user_left', { username: socket.data.user.email, socketId: socket.id });
   });
 
   // Chat
-  socket.on('chat_message', ({ roomId, username, message }) => {
-    io.to(roomId).emit('chat_message', { username, message, timestamp: new Date() });
+  socket.on('chat_message', ({ roomId, message }) => {
+    if (!socket.rooms.has(roomId) || typeof message !== 'string' || message.length > 10000) return;
+    io.to(roomId).emit('chat_message', { username: socket.data.user.name || socket.data.user.email, message, timestamp: new Date() });
   });
 
   // Circuit Sync
-  socket.on('circuit_update', ({ roomId, username, moments }) => {
-    socket.to(roomId).emit('circuit_update', { username, moments });
+  socket.on('circuit_update', ({ roomId, moments }) => {
+    if (socket.rooms.has(roomId) && canEditRoom(roomId)) socket.to(roomId).emit('circuit_update', { username: socket.data.user.email, moments });
   });
 
   // Shared Code Editor Sync
   socket.on('code_update', ({ roomId, code }) => {
-    socket.to(roomId).emit('code_update', { code });
+    if (socket.rooms.has(roomId) && canEditRoom(roomId) && typeof code === 'string' && code.length <= 200000) socket.to(roomId).emit('code_update', { code });
   });
 
   // Shared Cursor Sync
   socket.on('cursor_move', ({ roomId, username, line, col }) => {
-    socket.to(roomId).emit('cursor_move', { username, line, col });
+    if (socket.rooms.has(roomId)) socket.to(roomId).emit('cursor_move', { username: socket.data.user.email, line, col });
   });
 
   // Shared Whiteboard Sync
   socket.on('whiteboard_update', ({ roomId, username, elements }) => {
-    socket.to(roomId).emit('whiteboard_update', { remoteUsername: username, elements });
+    if (socket.rooms.has(roomId) && canEditRoom(roomId)) socket.to(roomId).emit('whiteboard_update', { remoteUsername: socket.data.user.email, elements });
   });
 
   // Shared Terminal Sync
   socket.on('terminal_output', ({ roomId, output }) => {
-    socket.to(roomId).emit('terminal_output', { output });
+    if (socket.rooms.has(roomId) && canEditRoom(roomId)) socket.to(roomId).emit('terminal_output', { output });
   });
 
   // Dedicated Meeting Rooms (Chat & Video) Role-Based Access Control
-  socket.on('join_meeting', ({ roomId, username }) => {
+  socket.on('join_meeting', ({ roomId }) => {
+    if (!roomId || typeof roomId !== 'string' || roomId.length > 128) return;
+    const username = socket.data.user.uid;
     socket.join(roomId);
     activeMeetingRoom = roomId;
     activeUsername = username;
@@ -138,41 +166,59 @@ io.on('connection', (socket) => {
 
   socket.on('update_permissions', ({ roomId, targetUsername, permissions }) => {
     const room = meetingRooms[roomId];
-    if (room && room.participants[targetUsername]) {
-      room.participants[targetUsername] = { ...room.participants[targetUsername], ...permissions };
+    const username = socket.data.user.uid;
+    if (room && room.owner === username && room.participants[targetUsername] && permissions && typeof permissions === 'object') {
+      room.participants[targetUsername] = {
+        canEdit: Boolean(permissions.canEdit), canMic: Boolean(permissions.canMic), canCam: Boolean(permissions.canCam)
+      };
       io.to(roomId).emit('room_state', room);
     }
   });
 
   // WebRTC Mesh Signaling
-  socket.on('join_video_room', ({ roomId, username }) => {
-    socket.to(roomId).emit('user_joined_video', { username, socketId: socket.id });
+  socket.on('join_video_room', ({ roomId }) => {
+    if (!socket.rooms.has(roomId)) return;
+    socket.to(roomId).emit('user_joined_video', { username: socket.data.user.email, socketId: socket.id });
   });
 
-  socket.on('leave_video_room', ({ roomId, username }) => {
-    socket.to(roomId).emit('user_left_video', { username, socketId: socket.id });
+  socket.on('leave_video_room', ({ roomId }) => {
+    if (socket.rooms.has(roomId)) socket.to(roomId).emit('user_left_video', { username: socket.data.user.email, socketId: socket.id });
   });
 
-  socket.on('video_offer', ({ roomId, offer, senderId, targetId }) => {
-    io.to(targetId).emit('video_offer', { offer, senderId, socketId: socket.id });
+  socket.on('video_offer', ({ roomId, offer, targetId }) => {
+    if (!socket.rooms.has(roomId) || !io.sockets.sockets.get(targetId)?.rooms.has(roomId)) return;
+    io.to(targetId).emit('video_offer', { offer, senderId: socket.id, socketId: socket.id });
   });
 
-  socket.on('video_answer', ({ roomId, answer, senderId, targetId }) => {
-    io.to(targetId).emit('video_answer', { answer, senderId, socketId: socket.id });
+  socket.on('video_answer', ({ roomId, answer, targetId }) => {
+    if (!socket.rooms.has(roomId) || !io.sockets.sockets.get(targetId)?.rooms.has(roomId)) return;
+    io.to(targetId).emit('video_answer', { answer, senderId: socket.id, socketId: socket.id });
   });
 
-  socket.on('new_ice_candidate', ({ roomId, candidate, senderId, targetId }) => {
-    io.to(targetId).emit('new_ice_candidate', { candidate, senderId, socketId: socket.id });
+  socket.on('new_ice_candidate', ({ roomId, candidate, targetId }) => {
+    if (!socket.rooms.has(roomId) || !io.sockets.sockets.get(targetId)?.rooms.has(roomId)) return;
+    io.to(targetId).emit('new_ice_candidate', { candidate, senderId: socket.id, socketId: socket.id });
   });
 
   const { streamQuantumAutocomplete } = require('./services/aiService');
   socket.on('ai_autocomplete_request', async ({ code, language, roomId }) => {
     try {
+      if (!redisClient?.isOpen || typeof code !== 'string' || code.length > 50000 || !['python', 'cpp'].includes(language)) {
+        socket.emit('ai_autocomplete_chunk', { chunk: '\n// AI request unavailable' });
+        return;
+      }
+      const rateKey = `socket-ai:${socket.data.user.uid}`;
+      const rateCount = await redisClient.incr(rateKey);
+      if (rateCount === 1) await redisClient.expire(rateKey, 60);
+      if (rateCount > 20) {
+        socket.emit('ai_autocomplete_chunk', { chunk: '\n// AI rate limit exceeded' });
+        return;
+      }
       await streamQuantumAutocomplete(code, language, (chunk) => {
         socket.emit('ai_autocomplete_chunk', { chunk });
         // Also emit to room if we want true pair programming for others to see the AI typing
-        if (roomId) {
-          socket.to(roomId).emit('ai_autocomplete_chunk_remote', { chunk, username: activeUsername });
+        if (roomId && socket.rooms.has(roomId)) {
+          socket.to(roomId).emit('ai_autocomplete_chunk_remote', { chunk, username: socket.data.user.email });
         }
       });
     } catch (e) {
@@ -202,12 +248,12 @@ io.on('connection', (socket) => {
 
 // Configuration
 const PORT = process.env.PORT || 4000;
-const RABBITMQ_URL = process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672';
-const MONGO_URI = process.env.MONGO_URI || 'mongodb://root:examplepassword@localhost:27017/quantumedge?authSource=admin';
-const REDIS_URL = process.env.REDIS_URL || 'redis://redis:6379';
+const RABBITMQ_URL = process.env.RABBITMQ_URL;
+const MONGO_URI = process.env.MONGO_URI;
+const REDIS_URL = process.env.REDIS_URL;
 
 // AI client
-const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY || 'fake-key');
+const genAI = process.env.GEMINI_API_KEY ? new GoogleGenerativeAI(process.env.GEMINI_API_KEY) : null;
 
 // Global connections
 let channel = null;
@@ -232,7 +278,8 @@ async function connectRedis() {
     console.log('Socket.io Redis Adapter configured');
   } catch (error) {
     console.error('Redis connection failed:', error.message);
-    // Fail open — rate limiting will be skipped if Redis is unavailable
+    redisClient = null;
+    setTimeout(connectRedis, 5000);
   }
 }
 
@@ -242,27 +289,51 @@ async function connectRedis() {
 async function connectQueue() {
   try {
     const connection = await amqp.connect(RABBITMQ_URL);
-    channel = await connection.createChannel();
-    await channel.assertQueue('quantum_jobs', { durable: false });
-    await channel.assertQueue('cpp_jobs', { durable: false });
-    await channel.assertQueue('job_results', { durable: false });
+    channel = await connection.createConfirmChannel();
+    await channel.assertQueue('job_results_dead', { durable: true });
+    await channel.assertQueue('job_statuses_dead', { durable: true });
+    await channel.assertQueue('quantum_jobs_dead', { durable: true });
+    await channel.assertQueue('cpp_jobs_dead', { durable: true });
+    const queueArgs = (deadLetterQueue) => ({
+      'x-queue-type': 'quorum', 'x-delivery-limit': 5,
+      'x-dead-letter-exchange': '', 'x-dead-letter-routing-key': deadLetterQueue,
+    });
+    await channel.assertQueue('quantum_jobs', { durable: true, arguments: queueArgs('quantum_jobs_dead') });
+    await channel.assertQueue('cpp_jobs', { durable: true, arguments: queueArgs('cpp_jobs_dead') });
+    await channel.assertQueue('job_results', { durable: true, arguments: queueArgs('job_results_dead') });
+    await channel.assertQueue('job_statuses', { durable: true, arguments: queueArgs('job_statuses_dead') });
+    channel.prefetch(10);
+
+    channel.consume('job_statuses', async (msg) => {
+      if (!msg) return;
+      try {
+        const data = JSON.parse(msg.content.toString());
+        if (typeof data.jobId !== 'string' || typeof data.status !== 'string') {
+          channel.nack(msg, false, false);
+          return;
+        }
+        await Job.findOneAndUpdate({ jobId: data.jobId }, { status: 'processing', progress: data.status });
+        io.to(data.jobId).emit('job_status', { status: data.status });
+        channel.ack(msg);
+      } catch (err) {
+        console.error('Error processing job status:', err.message);
+        channel.nack(msg, false, false);
+      }
+    });
 
     // Listen for results from workers
     channel.consume('job_results', async (msg) => {
       if (msg !== null) {
         try {
           const data = JSON.parse(msg.content.toString());
-          const { jobId, result, status: intermediateStatus } = data;
-          
-          if (intermediateStatus) {
-            await Job.findOneAndUpdate({ jobId }, { status: intermediateStatus });
-            io.to(jobId).emit('job_status', { status: intermediateStatus });
-            channel.ack(msg);
+          const { jobId, result } = data;
+          if (typeof jobId !== 'string' || !result || typeof result !== 'object') {
+            channel.nack(msg, false, false);
             return;
           }
 
           const status = result.error ? 'failed' : 'completed';
-          const jobDoc = await Job.findOneAndUpdate({ jobId }, { status, result }, { new: true });
+          const jobDoc = await Job.findOneAndUpdate({ jobId, status: { $nin: ['completed', 'failed'] } }, { status, result, progress: null }, { new: true });
           
           let challengeResult = null;
           if (status === 'completed' && jobDoc && jobDoc.challengeId) {
@@ -322,7 +393,7 @@ async function connectQueue() {
 
                     // Award XP to user
                     await User.findOneAndUpdate(
-                      { username: jobDoc.username },
+                      { firebaseUid: jobDoc.ownerUid },
                       { $inc: { xp: score } }
                     );
                   }
@@ -339,7 +410,7 @@ async function connectQueue() {
           channel.ack(msg);
         } catch (err) {
           console.error("Error processing job_results:", err);
-          channel.nack(msg);
+          channel.nack(msg, false, false);
         }
       }
     });
@@ -360,6 +431,7 @@ async function connectDB() {
     console.log('Connected to MongoDB');
   } catch (error) {
     console.error('MongoDB connection error', error);
+    setTimeout(connectDB, 5000);
   }
 }
 
@@ -393,12 +465,11 @@ const reviewLimiter = rateLimit({
   legacyHeaders: false,
 });
 
-const defaultLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 100,
-  standardHeaders: true,
-  legacyHeaders: false,
-});
+const defaultLimiter = createRateLimiter(() => redisClient, { windowMs: 60 * 1000, max: 100 });
+
+function authenticatedUsername(user) {
+  return user?.email ? user.email.split('@')[0] : user?.uid;
+}
 
 // ============================================================================
 // API ENDPOINTS
@@ -408,17 +479,17 @@ const defaultLimiter = rateLimit({
  * POST /api/projects
  * Save a new cloud project
  */
-app.post('/api/projects', requireAuth, async (req, res) => {
+app.post('/api/projects', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    const { title, code, files, language, author } = req.body;
+    const { title, code, files, language } = req.body;
     if (!code && !files) return res.status(400).json({ error: 'Code or files is required' });
     
-    const project = new Project({ title, code, files, language, author });
+    const project = new Project({ title, code, files, language, author: req.user.uid });
     await project.save();
     
     res.status(201).json(project);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -426,12 +497,12 @@ app.post('/api/projects', requireAuth, async (req, res) => {
  * GET /api/projects/user/:author
  * Retrieve saved projects for a specific user
  */
-app.get('/api/projects/user/:author', requireAuth, async (req, res) => {
+app.get('/api/projects/user/:author', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    const projects = await Project.find({ author: req.params.author }).sort({ createdAt: -1 });
+    const projects = await Project.find({ author: req.user.uid }).sort({ createdAt: -1 });
     res.json(projects);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -439,13 +510,14 @@ app.get('/api/projects/user/:author', requireAuth, async (req, res) => {
  * GET /api/projects/:id
  * Retrieve a saved project by ID
  */
-app.get('/api/projects/:id', async (req, res) => {
+app.get('/api/projects/:id', requireAuth, defaultLimiter, async (req, res) => {
   try {
     const project = await Project.findById(req.params.id);
     if (!project) return res.status(404).json({ error: 'Project not found' });
+    if (project.author !== req.user.uid) return res.status(403).json({ error: 'Forbidden' });
     res.json(project);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -455,10 +527,8 @@ app.get('/api/projects/:id', async (req, res) => {
  *   ?page=1&limit=5  → paginated modules
  *   (no params)      → all modules (backward-compatible)
  */
-app.get('/api/curriculum', async (req, res) => {
+app.get('/api/curriculum', defaultLimiter, async (req, res) => {
   try {
-    // Apply rate limiting
-    defaultLimiter(req, res, () => {});
 
     const cacheKey = `curriculum:${req.query.page || 'all'}:${req.query.limit || 'all'}`;
     
@@ -496,7 +566,7 @@ app.get('/api/curriculum', async (req, res) => {
 
     res.json(responseData);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -504,14 +574,14 @@ app.get('/api/curriculum', async (req, res) => {
  * GET /api/progress/:username
  * Returns progress data for a specific user.
  */
-app.get('/api/progress/:username', async (req, res) => {
+app.get('/api/progress/:username', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    defaultLimiter(req, res, () => {});
+    if (req.params.username !== req.user.uid) return res.status(403).json({ error: 'Forbidden' });
 
-    const user = await User.findOne({ username: req.params.username });
+    const user = await User.findOne({ firebaseUid: req.user.uid });
     res.json(user ? user.progress : []);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -519,15 +589,20 @@ app.get('/api/progress/:username', async (req, res) => {
  * POST /api/progress/:username
  * Updates progress and awards XP for completing a module.
  */
-app.post('/api/progress/:username', async (req, res) => {
+app.post('/api/progress/:username', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    defaultLimiter(req, res, () => {});
+    if (req.params.username !== req.user.uid) return res.status(403).json({ error: 'Forbidden' });
 
     const { moduleId, completed } = req.body;
-    let user = await User.findOne({ username: req.params.username });
+    if (typeof moduleId !== 'string' || moduleId.length > 120 || typeof completed !== 'boolean') {
+      return res.status(400).json({ error: 'Valid moduleId and completed fields are required' });
+    }
+    const course = await Course.findOne({ courseId: 'quantum-dev-101', 'modules.id': moduleId }).select('_id');
+    if (!course) return res.status(400).json({ error: 'Unknown module' });
+    let user = await User.findOne({ firebaseUid: req.user.uid });
     
     if (!user) {
-      user = new User({ username: req.params.username, xp: 0 });
+      user = new User({ username: `${authenticatedUsername(req.user)}_${req.user.uid.slice(0, 6)}`, firebaseUid: req.user.uid, xp: 0 });
     }
 
     const existingProgress = user.progress.find(p => p.moduleId === moduleId);
@@ -544,7 +619,7 @@ app.post('/api/progress/:username', async (req, res) => {
     await user.save();
     res.json({ success: true, xp: user.xp });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -552,9 +627,8 @@ app.post('/api/progress/:username', async (req, res) => {
  * GET /api/leaderboard
  * Returns the top 10 users ranked by XP.
  */
-app.get('/api/leaderboard', async (req, res) => {
+app.get('/api/leaderboard', defaultLimiter, async (req, res) => {
   try {
-    defaultLimiter(req, res, () => {});
 
     const cacheKey = 'leaderboard:top10';
     
@@ -575,7 +649,7 @@ app.get('/api/leaderboard', async (req, res) => {
 
     res.json(topUsers);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -583,7 +657,7 @@ app.get('/api/leaderboard', async (req, res) => {
  * GET /api/leaderboard/:challengeId
  * Returns the top 10 users for a specific challenge.
  */
-app.get('/api/leaderboard/:challengeId', async (req, res) => {
+app.get('/api/leaderboard/:challengeId', defaultLimiter, async (req, res) => {
   try {
     const { challengeId } = req.params;
     const cacheKey = `leaderboard:challenge:${challengeId}`;
@@ -623,11 +697,12 @@ app.get('/api/leaderboard/:challengeId', async (req, res) => {
  * GET /api/user/:username/status
  * Fetches user subscription status
  */
-app.get('/api/user/:username/status', async (req, res) => {
+app.get('/api/user/:username/status', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    let user = await User.findOne({ username: req.params.username });
+    if (req.params.username !== req.user.uid) return res.status(403).json({ error: 'Forbidden' });
+    let user = await User.findOne({ firebaseUid: req.user.uid });
     if (!user) {
-      user = new User({ username: req.params.username, xp: 0 });
+      user = new User({ username: `${authenticatedUsername(req.user)}_${req.user.uid.slice(0, 6)}`, firebaseUid: req.user.uid, xp: 0 });
     }
     
     // Automatically grant 30-day trial if they have never had proUntil set
@@ -639,7 +714,7 @@ app.get('/api/user/:username/status', async (req, res) => {
     const isPro = user.proUntil > new Date();
     res.json({ isPro });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -650,7 +725,7 @@ const { getQuantumCodeReview } = require('./services/aiService');
  * Sends user code to an AI model for code review.
  * Rate limited: 5 requests/minute per IP.
  */
-app.post('/api/review', requireAuth, reviewLimiter, async (req, res) => {
+app.post('/api/review', requireAuth, defaultLimiter, reviewLimiter, async (req, res) => {
   try {
     const { code, expectedOutput, actualErrorOrOutput } = req.body;
     
@@ -665,7 +740,7 @@ app.post('/api/review', requireAuth, reviewLimiter, async (req, res) => {
     res.json({ feedback });
   } catch (e) {
     console.error('AI Review Route Error:', e);
-    res.status(500).json({ error: e.message || 'AI request failed' });
+    res.status(500).json({ error: 'AI request failed' });
   }
 });
 
@@ -675,7 +750,7 @@ const { getQuantumChatResponse } = require('./services/aiService');
  * POST /api/chat
  * Sends follow-up questions to the AI Tutor.
  */
-app.post('/api/chat', requireAuth, reviewLimiter, async (req, res) => {
+app.post('/api/chat', requireAuth, defaultLimiter, reviewLimiter, async (req, res) => {
   try {
     const { history, newPrompt, codeContext } = req.body;
     
@@ -687,7 +762,7 @@ app.post('/api/chat', requireAuth, reviewLimiter, async (req, res) => {
     res.json({ feedback });
   } catch (e) {
     console.error('AI Chat Route Error:', e);
-    res.status(500).json({ error: e.message || 'AI chat failed' });
+    res.status(500).json({ error: 'AI chat failed' });
   }
 });
 
@@ -696,13 +771,19 @@ app.post('/api/chat', requireAuth, reviewLimiter, async (req, res) => {
  * Creates a simulation job and puts it in the RabbitMQ queue.
  * Rate limited: 10 requests/minute per IP.
  */
-app.post('/api/simulate', simulateLimiter, async (req, res) => {
+app.post('/api/simulate', requireAuth, defaultLimiter, simulateLimiter, async (req, res) => {
   try {
+    const idempotencyKey = req.get('Idempotency-Key');
+    if (idempotencyKey && !/^[a-zA-Z0-9._:-]{8,128}$/.test(idempotencyKey)) return res.status(400).json({ error: 'Invalid Idempotency-Key' });
     const { files, mainFile, language, noiseModel } = req.body;
     const code = files ? files[mainFile] : req.body.code;
     
     if (!code) {
       return res.status(400).json({ error: 'No code provided' });
+    }
+    if (idempotencyKey) {
+      const existingJob = await Job.findOne({ ownerUid: req.user.uid, idempotencyKey });
+      if (existingJob) return res.status(202).json({ jobId: existingJob.jobId, status: existingJob.status });
     }
 
     // Pre-flight Syntax Validation (<50ms)
@@ -717,13 +798,31 @@ app.post('/api/simulate', simulateLimiter, async (req, res) => {
       }
     }
 
-    const jobId = Math.random().toString(36).substring(7);
-    const job = { jobId, files: files || { 'main.py': code }, mainFile: mainFile || 'main.py', language: language || 'python', noiseModel: noiseModel || 'ideal' };
+    const defaultMain = language === 'cpp' ? 'main.cpp' : 'main.py';
+    const effectiveMain = mainFile || defaultMain;
+    const sanitizedFiles = files ? { ...files } : { [effectiveMain]: code };
+    if (!sanitizedFiles[effectiveMain]) {
+      sanitizedFiles[effectiveMain] = code;
+    }
+    for (const key of Object.keys(sanitizedFiles)) {
+      if (sanitizedFiles[key] === null || sanitizedFiles[key] === undefined) {
+        sanitizedFiles[key] = '';
+      }
+    }
+
+    const jobId = crypto.randomUUID();
+    const job = { jobId, code, files: sanitizedFiles, mainFile: effectiveMain, language: language || 'python', noiseModel: noiseModel || 'ideal' };
     const queueName = job.language === 'cpp' ? 'cpp_jobs' : 'quantum_jobs';
 
     if (channel) {
-      await Job.create({ jobId, language: job.language, code });
-      channel.sendToQueue(queueName, Buffer.from(JSON.stringify(job)));
+      await Job.create({ jobId, language: job.language, code, username: authenticatedUsername(req.user), ownerUid: req.user.uid, idempotencyKey });
+      try {
+        channel.sendToQueue(queueName, Buffer.from(JSON.stringify(job)), { persistent: true });
+        await channel.waitForConfirms();
+      } catch (publishError) {
+        await Job.findOneAndUpdate({ jobId }, { status: 'failed', result: { error: 'Queue publish failed', errorType: 'queue' } });
+        throw publishError;
+      }
       return res.json({ jobId, status: 'queued', queue: queueName });
     } else {
       return res.status(503).json({ error: 'Queue not ready', errorType: 'queue' });
@@ -737,13 +836,19 @@ app.post('/api/simulate', simulateLimiter, async (req, res) => {
  * POST /api/submit
  * Submits a solution for a challenge to the grading queue.
  */
-app.post('/api/submit', requireAuth, simulateLimiter, async (req, res) => {
+app.post('/api/submit', requireAuth, defaultLimiter, simulateLimiter, async (req, res) => {
   try {
+    const idempotencyKey = req.get('Idempotency-Key');
+    if (idempotencyKey && !/^[a-zA-Z0-9._:-]{8,128}$/.test(idempotencyKey)) return res.status(400).json({ error: 'Invalid Idempotency-Key' });
     const { files, mainFile, language, challengeId } = req.body;
     const code = files ? files[mainFile] : req.body.code;
     
     if (!code || !challengeId) {
       return res.status(400).json({ error: 'Code and challengeId required' });
+    }
+    if (idempotencyKey) {
+      const existingJob = await Job.findOne({ ownerUid: req.user.uid, idempotencyKey });
+      if (existingJob) return res.status(202).json({ jobId: existingJob.jobId, status: existingJob.status });
     }
 
     // Pre-flight Syntax Validation (<50ms)
@@ -760,13 +865,31 @@ app.post('/api/submit', requireAuth, simulateLimiter, async (req, res) => {
     // Get username from decoded token set by requireAuth
     const username = req.user.email ? req.user.email.split('@')[0] : 'Unknown';
 
-    const jobId = Math.random().toString(36).substring(7);
-    const job = { jobId, files: files || { 'main.py': code }, mainFile: mainFile || 'main.py', language: language || 'python', challengeId, username };
+    const defaultMain = language === 'cpp' ? 'main.cpp' : 'main.py';
+    const effectiveMain = mainFile || defaultMain;
+    const sanitizedFiles = files ? { ...files } : { [effectiveMain]: code };
+    if (!sanitizedFiles[effectiveMain]) {
+      sanitizedFiles[effectiveMain] = code;
+    }
+    for (const key of Object.keys(sanitizedFiles)) {
+      if (sanitizedFiles[key] === null || sanitizedFiles[key] === undefined) {
+        sanitizedFiles[key] = '';
+      }
+    }
+
+    const jobId = crypto.randomUUID();
+    const job = { jobId, code, files: sanitizedFiles, mainFile: effectiveMain, language: language || 'python', challengeId, username };
     const queueName = job.language === 'cpp' ? 'cpp_jobs' : 'quantum_jobs';
 
     if (channel) {
-      await Job.create({ jobId, language: job.language, code, challengeId, username });
-      channel.sendToQueue(queueName, Buffer.from(JSON.stringify(job)));
+      await Job.create({ jobId, language: job.language, code, challengeId, username, ownerUid: req.user.uid, idempotencyKey });
+      try {
+        channel.sendToQueue(queueName, Buffer.from(JSON.stringify(job)), { persistent: true });
+        await channel.waitForConfirms();
+      } catch (publishError) {
+        await Job.findOneAndUpdate({ jobId }, { status: 'failed', result: { error: 'Queue publish failed', errorType: 'queue' } });
+        throw publishError;
+      }
       return res.json({ jobId, status: 'queued', queue: queueName });
     } else {
       return res.status(503).json({ error: 'Queue not ready', errorType: 'queue' });
@@ -781,15 +904,14 @@ app.post('/api/submit', requireAuth, simulateLimiter, async (req, res) => {
  * Check the status of a single simulation job.
  * Rate limited: 120 requests/minute per IP (used for polling).
  */
-app.get('/api/job/:jobId', async (req, res) => {
+app.get('/api/job/:jobId', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    defaultLimiter(req, res, () => {});
-
     const job = await Job.findOne({ jobId: req.params.jobId });
     if (!job) return res.status(404).json({ error: 'Job not found' });
+    if (job.ownerUid !== req.user.uid) return res.status(403).json({ error: 'Forbidden' });
     res.json(job);
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -801,14 +923,13 @@ app.get('/api/job/:jobId', async (req, res) => {
  *   ?language=python           → filter by language
  *   ?sort=createdAt&order=desc → sort (default: newest first)
  */
-app.get('/api/jobs', async (req, res) => {
+app.get('/api/jobs', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    defaultLimiter(req, res, () => {});
 
     const { page, limit, skip } = parsePagination(req.query);
 
     // Build filter
-    const filter = {};
+    const filter = { ownerUid: req.user.uid };
     if (req.query.status) filter.status = req.query.status;
     if (req.query.language) filter.language = req.query.language;
 
@@ -831,7 +952,7 @@ app.get('/api/jobs', async (req, res) => {
       pagination: buildPaginationMeta(page, limit, total),
     });
   } catch (e) {
-    res.status(500).json({ error: e.message });
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -843,8 +964,9 @@ app.get('/api/jobs', async (req, res) => {
  * POST /api/payment/orders
  * Generates a Razorpay order ID for the Pro subscription
  */
-app.post('/api/payment/orders', requireAuth, async (req, res) => {
+app.post('/api/payment/orders', requireAuth, defaultLimiter, async (req, res) => {
   try {
+    if (!razorpay) return res.status(503).json({ error: 'Payments are not configured' });
     const options = {
       amount: 1 * 100, // ₹1 in paise (1 month extension)
       currency: "INR",
@@ -862,27 +984,40 @@ app.post('/api/payment/orders', requireAuth, async (req, res) => {
  * POST /api/payment/verify
  * Verifies Razorpay payment signature and upgrades user to Pro
  */
-app.post('/api/payment/verify', requireAuth, async (req, res) => {
+app.post('/api/payment/verify', requireAuth, defaultLimiter, async (req, res) => {
   try {
+    if (!razorpay || !process.env.RAZORPAY_KEY_SECRET) return res.status(503).json({ error: 'Payments are not configured' });
     const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body;
     const body = razorpay_order_id + "|" + razorpay_payment_id;
 
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || 'rzp_secret_placeholder')
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
       .update(body.toString())
       .digest('hex');
 
-    if (expectedSignature === razorpay_signature) {
+    const expectedBuffer = Buffer.from(expectedSignature);
+    const suppliedBuffer = Buffer.from(String(razorpay_signature || ''));
+    if (expectedBuffer.length === suppliedBuffer.length && crypto.timingSafeEqual(expectedBuffer, suppliedBuffer)) {
       // Payment is legit! Extend user's Pro status by 30 days
-      const { username } = req.body; // passed from frontend
-      if (username) {
-         const user = await User.findOne({ username });
-         if (user) {
-            const baseDate = (user.proUntil && user.proUntil > new Date()) ? user.proUntil.getTime() : Date.now();
-            user.proUntil = new Date(baseDate + 30 * 24 * 60 * 60 * 1000); // Add 30 days
-            await user.save();
-         }
-      }
+      const order = await razorpay.orders.fetch(razorpay_order_id);
+      if (order.receipt !== `rcpt_${req.user.uid}` || order.status !== 'paid') return res.status(403).json({ success: false, error: 'Payment does not belong to this user' });
+      await User.findOneAndUpdate(
+        { firebaseUid: req.user.uid },
+        { $setOnInsert: { username: `${authenticatedUsername(req.user)}_${req.user.uid.slice(0, 6)}`, firebaseUid: req.user.uid, xp: 0 } },
+        { upsert: true, new: true }
+      );
+      const user = await User.findOneAndUpdate(
+        { firebaseUid: req.user.uid, verifiedPaymentIds: { $ne: razorpay_payment_id } },
+        [{ $set: {
+          verifiedPaymentIds: { $setUnion: [{ $ifNull: ['$verifiedPaymentIds', []] }, [razorpay_payment_id]] },
+          proUntil: { $dateAdd: {
+            startDate: { $cond: [{ $gt: ['$proUntil', '$$NOW'] }, '$proUntil', '$$NOW'] },
+            unit: 'day', amount: 30
+          } }
+        } }],
+        { new: true }
+      );
+      if (!user) return res.json({ success: true, message: 'Payment was already applied.' });
       res.json({ success: true, message: 'Payment verified, extended Pro for 30 days!' });
     } else {
       res.status(400).json({ success: false, error: 'Invalid signature' });
@@ -897,9 +1032,10 @@ app.post('/api/payment/verify', requireAuth, async (req, res) => {
  * POST /api/email/welcome
  * Sends a welcome email via Resend
  */
-app.post('/api/email/welcome', async (req, res) => {
+app.post('/api/email/welcome', requireAuth, defaultLimiter, async (req, res) => {
   try {
-    const { email, name } = req.body;
+    const email = req.user.email;
+    const name = req.user.name;
     if (!email) return res.status(400).json({ error: 'Email required' });
 
     // Skip sending if API key is not configured (to avoid crashing in dev)
@@ -918,11 +1054,317 @@ app.post('/api/email/welcome', async (req, res) => {
     });
 
     if (error) {
-      return res.status(400).json({ error });
+      return res.status(502).json({ error: 'Could not send welcome email' });
     }
     res.json({ success: true, data });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+// ============================================================================
+// DISCUSS / COMMUNITY FORUM ENDPOINTS (LeetCode Style)
+// ============================================================================
+
+const SEED_DISCUSSIONS = [
+  {
+    title: "Intuitive explanation of Hadamard gate & Superposition with Bloch Sphere",
+    category: "Quantum Fundamentals",
+    tags: ["Bloch Sphere", "Superposition", "H-Gate", "Qubit"],
+    author: { email: "elena.v@quantumlab.io", username: "ElenaV_Quantum", avatar: "👩‍🔬" },
+    upvotes: 42,
+    upvotedBy: ["elena.v@quantumlab.io"],
+    views: 184,
+    content: "A lot of beginners think of the Hadamard gate as just generating a 50/50 probability coin flip. But geometrically on the Bloch sphere, H is a 180° rotation around the X+Z diagonal axis!\n\nWhen applying H to $|0\\rangle$:\n\n$$H|0\\rangle = \\frac{|0\\rangle + |1\\rangle}{\\sqrt{2}} = |+\\rangle$$\n\nNotice how the phase is strictly positive (+). If you apply H to $|1\\rangle$:\n\n$$H|1\\rangle = \\frac{|0\\rangle - |1\\rangle}{\\sqrt{2}} = |-\\rangle$$\n\nNotice the negative sign! This relative phase is what allows quantum interference in Grover's and Shor's algorithms. What are your tips for visualizing multi-qubit phase kickback?",
+    comments: [
+      {
+        author: { email: "marcus.k@mit.edu", username: "MarcusQ", avatar: "👨‍💻" },
+        content: "Great summary! The key takeaway is always phase kickback: without the negative phase on |1⟩, algorithms like Deutsch-Jozsa wouldn't work at all.",
+        upvotes: 14,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 12)
+      },
+      {
+        author: { email: "sarah.c@oxford.ac.uk", username: "SarahQuEST", avatar: "🧪" },
+        content: "In C++ QuEST, calling hadamard(qureg, targetQubit) modifies the complex state vector directly in O(2^N) time. Super fast!",
+        upvotes: 7,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 5)
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 24)
+  },
+  {
+    title: "Tips for optimizing Circuit Depth in VQE (Hardware Efficient Ansatz)",
+    category: "Qiskit & Algorithms",
+    tags: ["VQE", "Optimization", "Noisy Hardware", "Qiskit"],
+    author: { email: "dev.patel@qiskit.org", username: "DevPatel", avatar: "⚛️" },
+    upvotes: 38,
+    upvotedBy: [],
+    views: 142,
+    content: "When running Variational Quantum Eigensolver (VQE) on near-term NISQ hardware or with depolarizing noise in QuantumEdge, minimizing two-qubit CNOT depth is essential.\n\nHere are 3 techniques that reduced our depth by 45%:\n1. Use linear entanglement (`entanglement='linear'`) instead of full all-to-all connectivity.\n2. Utilize `transpile(circuit, optimization_level=3)` with custom layout.\n3. Cancel adjacent rotational gates ($R_z(\\theta_1) R_z(\\theta_2) = R_z(\\theta_1 + \\theta_2)$).\n\nHas anyone benchmarked COBYLA vs SPSA on the depolarizing noise model?",
+    comments: [
+      {
+        author: { email: "kai.t@tokyo-u.ac.jp", username: "KaiTanaka", avatar: "🚀" },
+        content: "SPSA is definitely more robust than COBYLA when the noise rate exceeds 0.02. COBYLA gets trapped in local stochastic fluctuations.",
+        upvotes: 11,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 8)
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 48)
+  },
+  {
+    title: "C++ QuEST vs Python Qiskit: Benchmark results on 20-qubit statevectors",
+    category: "QuEST & C++ Performance",
+    tags: ["QuEST", "C++", "Qiskit", "Benchmarks", "Performance"],
+    author: { email: "alex.m@zurich.ch", username: "AlexZurich", avatar: "⚡" },
+    upvotes: 65,
+    upvotedBy: [],
+    views: 310,
+    content: "We tested simulating a 20-qubit Random Quantum Circuit on QuantumEdge's worker infrastructure.\n\n**Results:**\n- Python Qiskit (Aer Simulator): ~1.42 seconds\n- C++ QuEST (OpenMP multithreaded): ~0.28 seconds (5x speedup!)\n\nQuEST's memory layout directly exploits vectorized cache lines. If you're doing heavy parameter scans, write your inner loop in C++ with QuEST!",
+    comments: [
+      {
+        author: { email: "priya.s@iitb.ac.in", username: "PriyaS", avatar: "👩‍💻" },
+        content: "Confirmed! We also saw that memory usage stays practically flat in QuEST compared to Python's object overhead.",
+        upvotes: 19,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 2)
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 72)
+  },
+  {
+    title: "How to prepare GHZ state with minimum depth on 5 qubits?",
+    category: "Quantum Fundamentals",
+    tags: ["GHZ State", "Entanglement", "Challenge"],
+    author: { email: "lucas.b@inria.fr", username: "LucasB", avatar: "🔮" },
+    upvotes: 27,
+    upvotedBy: [],
+    views: 95,
+    content: "Can we prepare $|\\text{GHZ}\\rangle = \\frac{|00000\\rangle + |11111\\rangle}{\\sqrt{2}}$ in depth $O(\\log N)$ instead of sequential CNOTs?\n\nYes! Using a binary tree of CNOT gates, you can entangle $N$ qubits in $O(\\log_2 N)$ steps. Check out the Circuit Builder in the Lab to test it!",
+    comments: [
+      {
+        author: { email: "chen.w@tsinghua.edu.cn", username: "ChenWei", avatar: "📐" },
+        content: "Very elegant. On architectures with Star topology, tree distribution is optimal.",
+        upvotes: 8,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 18)
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 96)
+  },
+  {
+    title: "Quantum Computing Interview Questions: What companies actually ask in 2026",
+    category: "Interview & Research",
+    tags: ["Interview", "Career", "IBM", "Rigetti", "Google Quantum"],
+    author: { email: "hannah.k@quantumhire.com", username: "HannahQ", avatar: "💼" },
+    upvotes: 89,
+    upvotedBy: [],
+    views: 450,
+    content: "Compiled from 25+ recent interviews across quantum software companies:\n1. Explain the difference between T1 (longitudinal relaxation) and T2 (dephasing) coherence times.\n2. Write a circuit to measure $\\langle Z_0 Z_1 \\rangle$ without destroying the state.\n3. How does error mitigation (Zero Noise Extrapolation) differ from fault-tolerant surface codes?\n4. Implement Grover diffusion operator in Qiskit.\n\nDrop your solutions or questions below!",
+    comments: [
+      {
+        author: { email: "dan.r@stanford.edu", username: "DanR", avatar: "🎓" },
+        content: "Question 2 is a classic! You use an ancillary qubit with two CNOTs or compute the parity using phase kickback.",
+        upvotes: 24,
+        upvotedBy: [],
+        createdAt: new Date(Date.now() - 3600000 * 6)
+      }
+    ],
+    createdAt: new Date(Date.now() - 3600000 * 120)
+  }
+];
+
+async function seedDiscussionsIfEmpty() {
+  try {
+    const count = await DiscussionPost.countDocuments();
+    if (count === 0) {
+      await DiscussionPost.insertMany(SEED_DISCUSSIONS);
+      console.log('Seeded initial community discussions');
+    } else {
+      await DiscussionPost.updateOne(
+        { title: SEED_DISCUSSIONS[0].title },
+        { $set: { content: SEED_DISCUSSIONS[0].content } }
+      );
+    }
+  } catch (err) {
+    console.error('Error seeding discussions:', err);
+  }
+}
+
+/**
+ * GET /api/discuss
+ * Query: ?category=...&search=...&tag=...&sort=newest|top|views|comments
+ */
+app.get('/api/discuss', defaultLimiter, async (req, res) => {
+  try {
+    await seedDiscussionsIfEmpty();
+
+    const { category, search, tag, sort } = req.query;
+    const filter = {};
+
+    if (category && category !== 'All Topics' && category !== 'all') {
+      filter.category = category;
+    }
+
+    if (tag) {
+      filter.tags = tag;
+    }
+
+    if (typeof search === 'string' && search.trim()) {
+      const q = search.trim().slice(0, 100).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.$or = [
+        { title: { $regex: q, $options: 'i' } },
+        { content: { $regex: q, $options: 'i' } },
+        { tags: { $regex: q, $options: 'i' } },
+        { 'author.username': { $regex: q, $options: 'i' } }
+      ];
+    }
+
+    let sortObj = { createdAt: -1 };
+    if (sort === 'top') {
+      sortObj = { upvotes: -1, createdAt: -1 };
+    } else if (sort === 'views') {
+      sortObj = { views: -1, createdAt: -1 };
+    }
+
+    let posts = await DiscussionPost.find(filter).sort(sortObj);
+
+    if (sort === 'comments') {
+      posts = posts.sort((a, b) => (b.comments?.length || 0) - (a.comments?.length || 0));
+    }
+
+    res.json(posts);
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+/**
+ * GET /api/discuss/:id
+ */
+app.get('/api/discuss/:id', defaultLimiter, async (req, res) => {
+  try {
+    const post = await DiscussionPost.findByIdAndUpdate(
+      req.params.id,
+      { $inc: { views: 1 } },
+      { new: true }
+    );
+    if (!post) return res.status(404).json({ error: 'Discussion not found' });
+    res.json(post);
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+/**
+ * POST /api/discuss
+ */
+app.post('/api/discuss', requireAuth, defaultLimiter, async (req, res) => {
+  try {
+    const { title, content, category, tags } = req.body;
+    if (typeof title !== 'string' || !title.trim() || title.length > 200) {
+      return res.status(400).json({ error: 'Title is required' });
+    }
+    if (typeof content !== 'string' || !content.trim() || content.length > 20000) {
+      return res.status(400).json({ error: 'Content is required' });
+    }
+
+    const post = new DiscussionPost({
+      title: title.trim(),
+      content: content.trim(),
+      category: category || 'General',
+      tags: (Array.isArray(tags) ? tags : (typeof tags === 'string' ? tags.split(',') : [])).filter(tag => typeof tag === 'string').map(tag => tag.trim()).filter(Boolean).slice(0, 10),
+      author: { email: req.user.email || '', username: req.user.name || authenticatedUsername(req.user), avatar: '⚛️' }
+    });
+
+    await post.save();
+    res.status(201).json(post);
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+/**
+ * POST /api/discuss/:id/upvote
+ */
+app.post('/api/discuss/:id/upvote', requireAuth, defaultLimiter, async (req, res) => {
+  try {
+    const identifier = req.user.uid;
+    const post = await DiscussionPost.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Discussion not found' });
+
+    const hasUpvoted = post.upvotedBy.includes(identifier);
+    if (hasUpvoted) {
+      post.upvotedBy = post.upvotedBy.filter(id => id !== identifier);
+      post.upvotes = Math.max(0, post.upvotes - 1);
+    } else {
+      post.upvotedBy.push(identifier);
+      post.upvotes += 1;
+    }
+
+    await post.save();
+    res.json({ upvotes: post.upvotes, hasUpvoted: !hasUpvoted });
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+/**
+ * POST /api/discuss/:id/comments
+ */
+app.post('/api/discuss/:id/comments', requireAuth, defaultLimiter, async (req, res) => {
+  try {
+    const { content } = req.body;
+    if (typeof content !== 'string' || !content.trim() || content.length > 10000) {
+      return res.status(400).json({ error: 'Comment content is required' });
+    }
+
+    const post = await DiscussionPost.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Discussion not found' });
+
+    const newComment = {
+      author: { email: req.user.email || '', username: req.user.name || authenticatedUsername(req.user), avatar: '💬' },
+      content: content.trim(),
+      upvotes: 0,
+      upvotedBy: [],
+      createdAt: new Date()
+    };
+
+    post.comments.push(newComment);
+    await post.save();
+    res.status(201).json(post.comments[post.comments.length - 1]);
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
+  }
+});
+
+/**
+ * POST /api/discuss/:id/comments/:commentId/upvote
+ */
+app.post('/api/discuss/:id/comments/:commentId/upvote', requireAuth, defaultLimiter, async (req, res) => {
+  try {
+    const identifier = req.user.uid;
+    const post = await DiscussionPost.findById(req.params.id);
+    if (!post) return res.status(404).json({ error: 'Discussion not found' });
+
+    const comment = post.comments.id(req.params.commentId);
+    if (!comment) return res.status(404).json({ error: 'Comment not found' });
+
+    const hasUpvoted = comment.upvotedBy.includes(identifier);
+    if (hasUpvoted) {
+      comment.upvotedBy = comment.upvotedBy.filter(id => id !== identifier);
+      comment.upvotes = Math.max(0, comment.upvotes - 1);
+    } else {
+      comment.upvotedBy.push(identifier);
+      comment.upvotes += 1;
+    }
+
+    await post.save();
+    res.json({ upvotes: comment.upvotes, hasUpvoted: !hasUpvoted });
+  } catch (err) {
+    res.status(500).json({ error: 'Request failed' });
   }
 });
 
@@ -930,14 +1372,25 @@ app.post('/api/email/welcome', async (req, res) => {
  * GET /health
  * Health check endpoint showing status of all connections.
  */
-app.get('/health', (req, res) => res.json({
-  status: 'ok',
-  services: {
+app.get('/health', (req, res) => {
+  const services = {
     mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     rabbitmq: channel ? 'connected' : 'disconnected',
     redis: redisClient?.isOpen ? 'connected' : 'disconnected',
-  },
-}));
+  };
+  const ready = Object.values(services).every(status => status === 'connected');
+  res.json({ status: 'ok', services });
+});
+
+app.get('/ready', (req, res) => {
+  const services = {
+    mongodb: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
+    rabbitmq: channel ? 'connected' : 'disconnected',
+    redis: redisClient?.isOpen ? 'connected' : 'disconnected',
+  };
+  const ready = Object.values(services).every(status => status === 'connected');
+  res.status(ready ? 200 : 503).json({ status: ready ? 'ok' : 'unavailable', services });
+});
 
 // ============================================================================
 // SERVER STARTUP

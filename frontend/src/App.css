@@ -14,31 +14,31 @@
 
 /* The :root pseudo-class targets the <html> element — the highest level of the document */
 :root {
-  /* Premium Slate Dark Theme */
-  --primary: #00f2fe;
-  --secondary: #4facfe;
-  --bg-dark: #0f172a;
-  --glass-bg: rgba(255, 255, 255, 0.03);
-  --glass-border: rgba(255, 255, 255, 0.06);
-  --text: #f8fafc;
-  --text-muted: #94a3b8;
-  --success: #10b981;
-  --danger: #ef4444;
-  --panel-bg: rgba(15, 23, 42, 0.6);
-  --border-color: rgba(255, 255, 255, 0.08);
+  /* Clean Professional Light Theme */
+  --primary: #2563eb;
+  --secondary: #4f46e5;
+  --bg-dark: #f8fafc;
+  --bg-main: #f8fafc;
+  --card-bg: #ffffff;
+  --glass-bg: #ffffff;
+  --glass-border: #e2e8f0;
+  --text: #0f172a;
+  --text-muted: #64748b;
+  --text-subtle: #94a3b8;
+  --success: #059669;
+  --danger: #dc2626;
+  --panel-bg: #ffffff;
+  --border-color: #e2e8f0;
 }
 
 /* 
- * Body — Styles for the entire page body element.
- * Sets the global font, dark background with decorative gradient blobs, and text color.
+ * Body — Clean, solid executive white/slate canvas (zero dots)
  */
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, sans-serif;
-  background: var(--bg-dark);
-  background-image: 
-    radial-gradient(circle at 0% 0%, rgba(79, 172, 254, 0.15) 0%, transparent 50%),
-    radial-gradient(circle at 100% 100%, rgba(0, 242, 254, 0.1) 0%, transparent 50%);
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background-color: #f8fafc;
+  background-image: none;
   color: var(--text);
   min-height: 100vh;
   letter-spacing: -0.01em;
@@ -49,11 +49,8 @@ body {
  * Uses flexbox in column direction: header on top, content below.
  */
 .app-container {
-  /* Enables flexbox layout for arranging children (header + content) vertically */
   display: flex;
-  /* Stacks children vertically — header first, then main content */
   flex-direction: column;
-  /* Makes the container exactly the height of the browser viewport */
   height: 100vh;
 }
 
@@ -62,150 +59,93 @@ body {
  * (Dashboard, Tutorial, or Lab). Takes up all remaining vertical space.
  */
 .main-content {
-  /* flex: 1 makes this element expand to fill all remaining space after the header */
   flex: 1;
-  /* Enables scrolling when the content is taller than the available space */
   overflow: auto;
-  /* Adds 2rem (32px) of padding around the content for comfortable spacing */
   padding: 2rem;
 }
 
 /* =========================================================================
-   GLASSMORPHISM UTILITIES
-   Reusable classes that create the frosted-glass visual effect.
-   These can be applied to any element to give it a translucent, blurred look.
+   PANELS & SURFACES
+   Crisp, clean white cards with subtle borders and executive drop shadows.
    ========================================================================= */
 
-/* 
- * Glass Panel — A multi-purpose frosted-glass card/container.
- * Combines a semi-transparent background with backdrop blur for the glass effect.
- */
 .glass-panel {
-  background: var(--glass-bg);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid var(--glass-border);
-  border-radius: 16px;
-  box-shadow: 0 10px 40px -10px rgba(0, 0, 0, 0.5);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05), 0 1px 2px -1px rgba(15, 23, 42, 0.03);
+  transition: all 0.2s ease;
 }
 
 /* 
- * Glass Header — Applies glassmorphism to the header bar.
- * More opaque than regular glass panels since the header needs to be prominent.
+ * Header Bar — Clean white header with bottom separation line
  */
 .glass-header {
-  /* A dark, mostly-opaque background (80% opacity) for the header bar */
-  background: rgba(15, 17, 26, 0.8);
-  /* Blurs content behind the header for a frosted appearance */
-  backdrop-filter: blur(12px);
-  /* A thin border at the bottom to visually separate the header from page content */
-  border-bottom: 1px solid var(--glass-border);
+  background: #ffffff;
+  border-bottom: 1px solid var(--border-color);
+  box-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
 }
 
 /* =========================================================================
    HEADER
    The global navigation bar at the top of the application.
-   Contains the app title/logo on the left and navigation links on the right.
    ========================================================================= */
 
-/* 
- * Global Header — The main top navigation bar container.
- * Uses flexbox to arrange the title and nav links on opposite sides.
- */
 .global-header {
-  /* Enables flexbox layout for horizontal arrangement */
   display: flex;
-  /* Pushes the title to the left and navigation to the right */
   justify-content: space-between;
-  /* Vertically centers all elements in the header */
   align-items: center;
-  /* Adds 1rem (16px) vertical and 2rem (32px) horizontal padding */
-  padding: 1rem 2rem;
-  /* Ensures the header sits above all other content when elements overlap */
+  padding: 0.9rem 2rem;
   z-index: 10;
 }
 
-/* 
- * Global Header Title — The <h1> application name.
- * Uses a gradient text effect where the text itself shows a color gradient.
- */
 .global-header h1 {
-  /* Removes any default margin on the heading */
   margin: 0;
-  /* Sets the title size to 1.5rem (24px) for visual prominence */
-  font-size: 1.5rem;
-  /* Bold weight (700) makes the title stand out */
+  font-size: 1.35rem;
   font-weight: 700;
-  /* Creates a horizontal gradient from cyan to purple as the text's "fill" */
-  background: linear-gradient(to right, var(--primary), var(--secondary));
-  /* Clips the gradient background to only show within the text characters (WebKit prefix) */
-  -webkit-background-clip: text;
-  /* Makes the actual text color transparent so the gradient behind it shows through */
-  color: transparent;
-}
-
-/* 
- * Badge — A small label element (e.g., "BETA") shown next to the app title.
- * Uses the primary cyan color with dark text for high contrast.
- */
-.badge {
-  /* Small text size (0.7rem ≈ 11px) since badges contain short, supplementary text */
-  font-size: 0.7rem;
-  /* Solid cyan background to make the badge highly visible */
-  background: var(--primary);
-  /* Dark text on the bright badge for maximum readability/contrast */
-  color: var(--bg-dark);
-  /* Compact padding: 0.2rem (≈3px) vertical, 0.4rem (≈6px) horizontal */
-  padding: 0.2rem 0.4rem;
-  /* Slightly rounded corners (4px) for a tag/label appearance */
-  border-radius: 4px;
-  /* Aligns the badge vertically with the middle of the title text */
-  vertical-align: middle;
-  /* Adds 0.5rem (8px) of space between the title and the badge */
-  margin-left: 0.5rem;
-}
-
-/* 
- * Navigation List — The <ul> inside the <nav> element.
- * Removes default list styling and arranges links horizontally.
- */
-nav ul {
-  /* Arranges list items in a horizontal row */
+  color: #0f172a;
+  letter-spacing: -0.02em;
   display: flex;
-  /* Removes default bullet points from the unordered list */
+  align-items: center;
+}
+
+.badge {
+  font-size: 0.7rem;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  vertical-align: middle;
+  margin-left: 0.5rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+nav ul {
+  display: flex;
   list-style: none;
-  /* Adds 2rem (32px) of space between each navigation link */
-  gap: 2rem;
-  /* Removes any default top/bottom margin on the list */
+  gap: 1.75rem;
   margin: 0;
-  /* Removes any default left padding that browsers add to lists */
   padding: 0;
+  align-items: center;
 }
 
-/* 
- * Navigation Links — Styles both <a> links and <span> elements inside nav items.
- * Provides a consistent, clickable appearance for all navigation items.
- */
 nav ul li a, nav ul li span {
-  /* Uses the muted gray color for inactive/unselected nav items */
   color: var(--text-muted);
-  /* Removes the default underline from anchor links */
   text-decoration: none;
-  /* Shows a pointer cursor to indicate these elements are clickable */
   cursor: pointer;
-  /* Smoothly animates color changes when hovering or selecting */
-  transition: color 0.3s;
+  transition: all 0.15s ease;
+  font-size: 0.92rem;
+  font-weight: 500;
 }
 
-/* 
- * Active Navigation Item — Highlights the currently active/selected page tab.
- * Both <a> and <span> inside an active <li> get the highlighted style.
- */
+nav ul li a:hover, nav ul li span:hover {
+  color: var(--text);
+}
+
 nav ul li.active a, nav ul li.active span {
-  /* Bright cyan text to clearly indicate this is the current page */
   color: var(--primary);
-  /* Semi-bold weight to make the active item more visually prominent */
   font-weight: 600;
 }
 
@@ -267,15 +207,10 @@ nav ul li.active a, nav ul li.active span {
  * A thin horizontal bar that the progress-fill sits inside of.
  */
 .progress-bar {
-  /* A subtle white background (10% opacity) for the empty/unfilled portion */
-  background: rgba(255,255,255,0.1);
-  /* 8px tall — thin enough to be sleek but visible enough to see progress */
+  background: #e2e8f0;
   height: 8px;
-  /* Fully rounded ends (4px radius on an 8px tall bar = pill shape) */
   border-radius: 4px;
-  /* Adds 0.5rem (8px) of space above the bar, below the percentage text */
   margin-top: 0.5rem;
-  /* Hides the fill element's corners that would extend beyond the rounded track */
   overflow: hidden;
 }
 
@@ -284,91 +219,61 @@ nav ul li.active a, nav ul li.active span {
  * of the course has been completed. Its width is set dynamically via JavaScript.
  */
 .progress-fill {
-  /* Bright green fill to indicate positive progress/completion */
   background: var(--success);
-  /* Fills the full height of the progress bar track */
   height: 100%;
-  /* Smoothly animates width changes (e.g., when completing a module) over 0.5 seconds */
   transition: width 0.5s ease;
 }
 
 /* 
  * Module Grid — A responsive grid layout that displays the module cards.
- * Uses CSS Grid with auto-fill to create as many columns as will fit.
  */
 .module-grid {
-  /* Enables CSS Grid layout */
   display: grid;
-  /* Creates columns that are at least 300px wide and grow to fill available space.
-     auto-fill creates as many columns as will fit in the container width. */
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  /* Adds 1.5rem (24px) of space between each card in both rows and columns */
   gap: 1.5rem;
 }
 
 /* 
- * Module Card — An individual card representing one learning module.
- * Shows the module name, description, and status. Clickable to enter the module.
+ * Module Card — Clean white card with subtle border and smooth hover
  */
 .module-card {
-  /* Inner padding of 1.5rem (24px) for comfortable content spacing */
   padding: 1.5rem;
-  /* Enables flexbox for vertical stacking of card content */
   display: flex;
-  /* Stacks the header, description, and footer vertically */
   flex-direction: column;
-  /* Smoothly animates the hover lift and shadow effects over 0.3 seconds */
-  transition: transform 0.3s, box-shadow 0.3s;
-  /* Pointer cursor shows that the card is clickable */
+  transition: transform 0.3s, box-shadow 0.3s, border-color 0.3s;
   cursor: pointer;
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
 }
 
-/* 
- * Module Card Hover — When hovering over a card, it lifts up and gains
- * a cyan-tinted glow to indicate interactivity.
- */
 .module-card:hover {
   transform: translateY(-4px) scale(1.01);
-  box-shadow: 0 20px 40px -10px rgba(0, 242, 254, 0.15);
-  border-color: rgba(0, 242, 254, 0.3);
-  background: rgba(255, 255, 255, 0.05);
+  box-shadow: 0 16px 32px -8px rgba(2, 132, 199, 0.12), 0 0 0 1px rgba(2, 132, 199, 0.2);
+  border-color: rgba(2, 132, 199, 0.35);
+  background: #ffffff;
 }
 
 .module-card:hover .card-arrow {
   transform: translateX(5px) !important;
 }
 
-/* 
- * Locked Module Card — A module that the user hasn't unlocked yet.
- * Appears faded and grayed-out to indicate it's not accessible.
- */
 .module-card.locked {
-  /* Reduces overall opacity to 60% to make the card look faded */
   opacity: 0.6;
-  /* Shows a "not allowed" cursor since the card can't be clicked */
   cursor: not-allowed;
-  /* Removes all color saturation, making the card appear fully gray */
   filter: grayscale(1);
+  background: rgba(241, 245, 249, 0.7);
 }
 
-/* 
- * Locked Module Card Hover — Prevents hover effects on locked cards
- * so users don't think they can interact with them.
- */
 .module-card.locked:hover {
-  /* Cancels the lift effect — locked cards stay in place on hover */
   transform: none;
-  /* Removes the glow shadow — locked cards don't glow on hover */
   box-shadow: none;
 }
 
-/* 
- * Completed Module Card — A module the user has finished.
- * Has a green border to indicate completion/success.
- */
 .module-card.completed {
-  /* A green-tinted border (30% opacity) to signal that this module is done */
-  border-color: rgba(0, 255, 136, 0.3);
+  border-color: rgba(5, 150, 105, 0.35);
+  background: rgba(240, 253, 244, 0.6);
 }
 
 /* 
@@ -482,29 +387,18 @@ nav ul li.active a, nav ul li.active span {
  * or previous view. Styled as a subtle, unobtrusive action.
  */
 .back-btn {
-  /* Subtle semi-transparent white background (10% opacity) */
-  background: rgba(255,255,255,0.1);
-  /* Removes the default button border */
-  border: none;
-  /* Uses the main text color for the button label */
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
   color: var(--text);
-  /* Comfortable padding for a good click target: 0.5rem vertical, 1rem horizontal */
   padding: 0.5rem 1rem;
-  /* Slightly rounded corners (6px) for a modern button appearance */
   border-radius: 6px;
-  /* Pointer cursor to indicate the button is clickable */
   cursor: pointer;
-  /* Smoothly animates the background color change on hover over 0.3 seconds */
-  transition: background 0.3s;
+  transition: all 0.2s;
+  font-weight: 500;
 }
 
-/* 
- * Back Button Hover — Increases the background opacity when hovered
- * to provide visual feedback that the button is interactive.
- */
 .back-btn:hover {
-  /* Doubles the background opacity (10% → 20%) for a visible hover effect */
-  background: rgba(255,255,255,0.2);
+  background: #e2e8f0;
 }
 
 /* 
@@ -512,104 +406,75 @@ nav ul li.active a, nav ul li.active span {
  * Has generous padding for comfortable reading.
  */
 .tutorial-content {
-  /* Large padding (2.5rem = 40px) for spacious, comfortable reading */
   padding: 2.5rem;
-  /* Adds 2rem (32px) of space below the content before the footer */
   margin-bottom: 2rem;
 }
 
 /* =========================================================================
    MARKDOWN STYLES
    Custom styles for rendered markdown content (tutorial lessons).
-   Override defaults to match the dark theme and improve readability.
    ========================================================================= */
 
-/* 
- * Markdown Body — The container wrapping all rendered markdown content.
- * Sets the base text color and generous line height for reading comfort.
- */
 .markdown-body {
-  /* Uses the main text color for all markdown content */
   color: var(--text);
-  /* 1.7× line height provides generous spacing between lines for easy reading */
   line-height: 1.7;
 }
 
-/* 
- * Markdown Headings (h1, h2, h3) — Adds a bottom border and consistent spacing
- * to create visual separation between content sections.
- */
 .markdown-body h1, .markdown-body h2, .markdown-body h3 {
-  /* A thin divider line below each heading to separate sections visually */
   border-bottom: 1px solid var(--glass-border);
-  /* Adds 0.5rem (8px) of padding between the heading text and the border line */
   padding-bottom: 0.5rem;
-  /* Adds 2rem (32px) of space above each heading to separate from previous content */
   margin-top: 2rem;
+  color: var(--text);
 }
 
-/* 
- * Inline Code — Small code snippets that appear within regular text (e.g., `variable`).
- * Styled with a dark background and monospace font to distinguish from prose.
- */
 .markdown-body code {
-  /* A dark semi-transparent background to make inline code stand out from text */
-  background: rgba(0,0,0,0.4);
-  /* Small padding around the code text: 0.2rem vertical, 0.4rem horizontal */
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
   padding: 0.2rem 0.4rem;
-  /* Slightly rounded corners for a smooth, pill-like appearance */
   border-radius: 4px;
-  /* Monospace font so code characters are evenly spaced and look like real code */
   font-family: 'Fira Code', monospace;
-  /* Cyan color to make inline code pop against the surrounding white text */
   color: var(--primary);
+  font-size: 0.9em;
 }
 
-/* 
- * Code Inside Pre Blocks — When code is inside a <pre> (code block), we reset
- * the inline code styling since the <pre> element handles the background itself.
- */
 .markdown-body pre code {
-  /* Transparent background since the parent <pre> provides the background */
   background: transparent;
-  /* Inherits the color from the parent instead of using the cyan inline style */
   color: inherit;
-  /* Removes the inline code padding since the <pre> block has its own padding */
   padding: 0;
+  border: none;
 }
 
-/* 
- * Code Blocks (Pre) — Multi-line code blocks for longer code examples.
- * Dark background with a border and horizontal scrolling for wide code.
- */
 .markdown-body pre {
-  /* Dark semi-transparent background to distinguish code blocks from text */
-  background: rgba(0,0,0,0.4);
-  /* Generous padding (1rem = 16px) inside the code block */
+  background: #f8fafc;
   padding: 1rem;
-  /* Rounded corners for a modern card-like code block appearance */
   border-radius: 8px;
-  /* A subtle border to define the code block's edges */
-  border: 1px solid var(--glass-border);
-  /* Enables horizontal scrolling when code lines are wider than the container */
+  border: 1px solid #e2e8f0;
   overflow-x: auto;
 }
 
-/* 
- * Blockquotes — Styled as callout boxes with a cyan left border.
- * Used for important notes, tips, or highlighted information in tutorials.
- */
 .markdown-body blockquote {
-  /* A thick cyan left border creates a visual "callout" indicator */
   border-left: 4px solid var(--primary);
-  /* Removes default blockquote margins */
   margin: 0;
-  /* Adds inner padding for comfortable spacing of the quoted text */
   padding: 1rem;
-  /* A very subtle cyan-tinted background to distinguish from regular text */
-  background: rgba(69, 243, 255, 0.05);
-  /* Rounded corners on the right side (left is flat due to the border) */
+  background: rgba(2, 132, 199, 0.06);
   border-radius: 0 8px 8px 0;
+  color: var(--text);
+}
+
+.markdown-body .katex-display {
+  margin: 1.25rem 0 !important;
+  padding: 0.9rem 1.2rem !important;
+  background: #f8fafc;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  text-align: center;
+}
+
+.markdown-body .katex {
+  font-size: 1.12em;
+  color: #0f172a;
 }
 
 /* 
@@ -655,10 +520,23 @@ nav ul li.active a, nav ul li.active span {
  * to encourage the user to click.
  */
 .start-coding-btn:hover {
-  /* Moves the button 2px upward to create a "floating" hover effect */
   transform: translateY(-2px);
-  /* Adds a large cyan glow/shadow behind the button for visual emphasis */
-  box-shadow: 0 8px 24px rgba(69, 243, 255, 0.4);
+  box-shadow: 0 8px 20px rgba(37, 99, 235, 0.25);
+}
+
+.start-btn {
+  background: var(--primary);
+  color: #ffffff;
+  border: none;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
+}
+
+.start-btn:hover {
+  background: #1d4ed8;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.3);
 }
 
 /* =========================================================================
@@ -719,72 +597,61 @@ nav ul li.active a, nav ul li.active span {
 }
 
 /* 
- * Language Select — Dropdown for choosing the programming language/framework.
- * Styled to match the dark glass aesthetic.
+ * Language Select — Clean professional dropdown
  */
 .lang-select {
-  /* Semi-transparent dark background for the dropdown */
-  background: rgba(0, 0, 0, 0.5);
-  /* A subtle border matching the glass design system */
-  border: 1px solid var(--glass-border);
-  /* White text for readability */
-  color: white;
-  /* Inner padding: 0.5rem vertical, 1rem horizontal */
+  background: #ffffff;
+  border: 1px solid var(--border-color);
+  color: var(--text);
   padding: 0.5rem 1rem;
-  /* Slightly rounded corners */
   border-radius: 6px;
-  /* Removes the default focus outline ring */
   outline: none;
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  cursor: pointer;
 }
 
 /* 
  * Review & Run Buttons — Shared base styles for both action buttons.
- * Removes default border and adds consistent padding, rounding, and transitions.
  */
 .review-btn, .run-btn {
-  /* Removes the default button border */
   border: none;
-  /* Comfortable padding: 0.5rem vertical, 1.5rem horizontal */
   padding: 0.5rem 1.5rem;
-  /* Rounded corners matching other interactive elements */
   border-radius: 6px;
-  /* Semi-bold text for button labels */
   font-weight: 600;
-  /* Pointer cursor for clickability */
   cursor: pointer;
-  /* Smoothly animates brightness changes on hover */
-  transition: filter 0.3s;
+  transition: all 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
 }
 
 /* 
  * Review Button — The AI code review button.
- * Uses a purple/accent color to associate it with AI features.
  */
 .review-btn {
-  /* Semi-transparent purple background (80% opacity) */
-  background: rgba(123, 44, 191, 0.8);
-  /* White text for contrast against the purple background */
-  color: white;
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(79, 70, 229, 0.2);
+}
+
+.review-btn:hover {
+  background: #4338ca;
+  box-shadow: 0 4px 8px rgba(79, 70, 229, 0.25);
 }
 
 /* 
  * Run Button — The code execution button.
- * Uses the green success color to indicate a positive "go" action.
  */
 .run-btn {
-  /* Bright green background indicating "run" / "go" */
-  background: var(--success);
-  /* Black text for strong contrast against the bright green */
-  color: #000;
+  background: var(--primary);
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.2);
 }
 
-/* 
- * Review & Run Buttons Hover — Increases brightness on hover
- * for visual feedback on both buttons.
- */
-.review-btn:hover, .run-btn:hover {
-  /* Makes the button 20% brighter on hover for a noticeable but subtle effect */
-  filter: brightness(1.2);
+.run-btn:hover {
+  background: #1d4ed8;
+  box-shadow: 0 4px 8px rgba(37, 99, 235, 0.25);
 }
 
 /* 
@@ -1005,29 +872,27 @@ nav ul li.active a, nav ul li.active span {
   display: flex;
   align-items: center;
   gap: 0.5rem;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--glass-border);
+  background: #ffffff;
+  border: 1px solid var(--border-color);
   color: var(--text);
   padding: 0.45rem 0.9rem;
   border-radius: 8px;
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 500;
-  transition: all 0.25s ease;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .layout-trigger:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 12px rgba(69, 243, 255, 0.1);
+  background: #f8fafc;
+  border-color: #cbd5e1;
 }
 
 .layout-trigger.active {
-  background: rgba(69, 243, 255, 0.1);
-  border-color: rgba(69, 243, 255, 0.3);
-  box-shadow: 0 0 16px rgba(69, 243, 255, 0.15);
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
 }
 
 .layout-trigger-icon {
@@ -1050,23 +915,19 @@ nav ul li.active a, nav ul li.active span {
   transform: rotate(180deg);
 }
 
-/* Layout Menu — The dropdown panel showing all layout options */
+/* Layout Menu — Clean white dropdown menu */
 .layout-menu {
   position: absolute;
   top: calc(100% + 8px);
   left: 50%;
   transform: translateX(-50%);
   min-width: 240px;
-  background: rgba(15, 17, 30, 0.95);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #ffffff;
+  border: 1px solid var(--border-color);
   border-radius: 12px;
   padding: 0.5rem;
   z-index: 1000;
-  box-shadow:
-    0 8px 32px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(255, 255, 255, 0.05) inset;
+  box-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.1), 0 8px 10px -6px rgba(15, 23, 42, 0.05);
   animation: layoutMenuIn 0.2s ease-out;
 }
 
@@ -1089,7 +950,7 @@ nav ul li.active a, nav ul li.active span {
   color: var(--text-muted);
   padding: 0.4rem 0.75rem 0.5rem;
   font-weight: 600;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid var(--border-color);
   margin-bottom: 0.35rem;
 }
 
@@ -1106,18 +967,17 @@ nav ul li.active a, nav ul li.active span {
   border-radius: 8px;
   cursor: pointer;
   text-align: left;
-  transition: all 0.2s ease;
+  transition: all 0.15s ease;
   font-size: 0.85rem;
 }
 
 .layout-option:hover {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.08);
+  background: #f1f5f9;
 }
 
 .layout-option.active {
-  background: rgba(69, 243, 255, 0.08);
-  border-color: rgba(69, 243, 255, 0.2);
+  background: #eff6ff;
+  border-color: #bfdbfe;
 }
 
 .layout-option-icon {
@@ -1128,12 +988,12 @@ nav ul li.active a, nav ul li.active span {
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.04);
+  background: #f1f5f9;
   flex-shrink: 0;
 }
 
 .layout-option.active .layout-option-icon {
-  background: rgba(69, 243, 255, 0.12);
+  background: #dbeafe;
 }
 
 .layout-option-info {
@@ -1168,4 +1028,463 @@ nav ul li.active a, nav ul li.active span {
 /* Layout-specific workspace adjustments for stacked mode */
 .lab-workspace.layout-stacked {
   flex-direction: column !important;
+}
+
+/* =========================================================================
+   USACO GUIDE SYLLABUS & CURRICULUM DESIGN SYSTEM
+   ========================================================================= */
+
+.usaco-dashboard {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 1.5rem 1.25rem 4rem;
+  color: var(--text);
+}
+
+/* Division Navigation Bar */
+.usaco-division-nav {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.75rem;
+  border-bottom: 2px solid #e2e8f0;
+  padding-bottom: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.usaco-division-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.6rem 1.1rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: #64748b;
+  border: none;
+  background: transparent;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.usaco-division-tab:hover {
+  color: #0f172a;
+  background: #f1f5f9;
+}
+
+.usaco-division-tab.active {
+  color: #0f172a;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  border: 1px solid #cbd5e1;
+}
+
+/* Division Hero Banner */
+.usaco-banner {
+  border-radius: 16px;
+  padding: 2.25rem 2.5rem;
+  margin-bottom: 2rem;
+  color: #ffffff;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.usaco-banner-title {
+  font-size: 2.25rem;
+  font-weight: 800;
+  margin: 0 0 0.5rem 0;
+  letter-spacing: -0.02em;
+}
+
+.usaco-banner-tagline {
+  font-size: 1.05rem;
+  opacity: 0.94;
+  margin: 0 0 1rem 0;
+  max-width: 800px;
+  line-height: 1.5;
+}
+
+.usaco-banner-meta {
+  display: flex;
+  gap: 1.5rem;
+  font-size: 0.9rem;
+  opacity: 0.9;
+  flex-wrap: wrap;
+}
+
+/* Dual Progress Stat Cards */
+.usaco-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 1.5rem;
+  margin-bottom: 2.5rem;
+}
+
+.usaco-stat-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+
+.usaco-stat-title {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 1.25rem 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.usaco-chips-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+  text-align: center;
+  margin-bottom: 1.25rem;
+}
+
+.usaco-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.usaco-chip-badge {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.35rem;
+  font-weight: 700;
+  margin-bottom: 0.35rem;
+}
+
+.usaco-chip-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: #64748b;
+  letter-spacing: 0.03em;
+}
+
+.usaco-progress-bar-track {
+  height: 8px;
+  background: #f1f5f9;
+  border-radius: 999px;
+  overflow: hidden;
+  display: flex;
+  margin-bottom: 0.5rem;
+}
+
+.usaco-progress-fill-green {
+  background: #10b981;
+  transition: width 0.4s ease;
+}
+
+.usaco-progress-fill-yellow {
+  background: #f59e0b;
+  transition: width 0.4s ease;
+}
+
+.usaco-progress-fill-blue {
+  background: #0284c7;
+  transition: width 0.4s ease;
+}
+
+/* USACO Syllabus Dotted Timeline Layout */
+.usaco-syllabus-container {
+  display: flex;
+  flex-direction: column;
+  gap: 2.5rem;
+  margin-top: 1.5rem;
+}
+
+.usaco-section-row {
+  display: grid;
+  grid-template-columns: 280px 48px 1fr;
+  align-items: start;
+  gap: 1rem;
+}
+
+@media (max-width: 900px) {
+  .usaco-section-row {
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+  }
+  .usaco-timeline-col {
+    display: none;
+  }
+}
+
+.usaco-section-info {
+  padding-right: 1.5rem;
+  text-align: right;
+}
+
+@media (max-width: 900px) {
+  .usaco-section-info {
+    text-align: left;
+    padding-right: 0;
+  }
+}
+
+.usaco-section-title {
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: #0f172a;
+  margin: 0 0 0.4rem 0;
+}
+
+.usaco-section-desc {
+  font-size: 0.875rem;
+  color: #64748b;
+  line-height: 1.45;
+  margin: 0 0 0.8rem 0;
+}
+
+.usaco-section-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: #f1f5f9;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.usaco-timeline-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  position: relative;
+}
+
+.usaco-timeline-node {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid #cbd5e1;
+  background: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  z-index: 2;
+  margin-top: 0.5rem;
+  color: #64748b;
+}
+
+.usaco-timeline-node.completed {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+.usaco-timeline-line {
+  position: absolute;
+  top: 36px;
+  bottom: -40px;
+  width: 2px;
+  border-left: 2px dashed #cbd5e1;
+}
+
+.usaco-modules-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.usaco-module-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 1.25rem 1.5rem;
+  transition: all 0.2s ease;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  position: relative;
+}
+
+.usaco-module-card:hover {
+  transform: translateY(-2px);
+  border-color: #0284c7;
+  box-shadow: 0 8px 20px -4px rgba(2, 132, 199, 0.12);
+}
+
+.usaco-module-card.is-completed {
+  border-left: 4px solid #10b981;
+  background: #fbfdfc;
+}
+
+.usaco-module-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.usaco-checkbox-btn {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 2px solid #94a3b8;
+  background: #ffffff;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex-shrink: 0;
+  margin-top: 0.2rem;
+  transition: all 0.15s ease;
+}
+
+.usaco-checkbox-btn:hover {
+  border-color: #0284c7;
+}
+
+.usaco-checkbox-btn.checked {
+  background: #10b981;
+  border-color: #10b981;
+  color: #ffffff;
+}
+
+.usaco-module-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.usaco-module-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-bottom: 0.35rem;
+}
+
+.usaco-module-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #0f172a;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.usaco-module-title:hover {
+  color: #0284c7;
+}
+
+.usaco-module-desc {
+  font-size: 0.9rem;
+  color: #475569;
+  line-height: 1.5;
+  margin: 0 0 0.75rem 0;
+}
+
+.usaco-module-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  border-top: 1px solid #f1f5f9;
+  padding-top: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+.usaco-badges-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.usaco-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.usaco-badge-green {
+  background: #ecfdf5;
+  color: #065f46;
+}
+
+.usaco-badge-yellow {
+  background: #fffbeb;
+  color: #92400e;
+}
+
+.usaco-badge-blue {
+  background: #eff6ff;
+  color: #1e40af;
+}
+
+.usaco-badge-purple {
+  background: #faf5ff;
+  color: #6b21a8;
+}
+
+.usaco-actions-group {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.usaco-btn-outline {
+  padding: 0.35rem 0.75rem;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.15s ease;
+}
+
+.usaco-btn-outline:hover {
+  background: #f8fafc;
+  border-color: #94a3b8;
+  color: #0f172a;
+}
+
+.usaco-btn-primary {
+  padding: 0.35rem 0.85rem;
+  border-radius: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  border: 1px solid #0284c7;
+  background: #0284c7;
+  color: #ffffff;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  transition: all 0.15s ease;
+}
+
+.usaco-btn-primary:hover {
+  background: #0369a1;
+  border-color: #0369a1;
 }

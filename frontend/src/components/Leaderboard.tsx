@@ -46,15 +46,15 @@ export default function Leaderboard() {
   }, [activeTab]);
 
   return (
-    <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '12px', padding: '1.5rem' }}>
+    <div className="glass-panel" style={{ padding: '1.5rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
-        <h3 style={{ margin: 0, color: '#64ffda', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+        <h3 style={{ margin: 0, color: 'var(--text)', display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700 }}>
           <span>🏆</span> {activeTab === 'global' ? 'Global Leaderboard' : 'Challenge Leaderboard'}
         </h3>
         <select 
           value={activeTab} 
           onChange={e => setActiveTab(e.target.value)}
-          style={{ background: '#222', color: '#fff', border: '1px solid #444', padding: '0.4rem 0.8rem', borderRadius: '4px', fontSize: '0.9rem' }}
+          style={{ background: '#ffffff', color: 'var(--text)', border: '1px solid var(--border-color)', padding: '0.4rem 0.8rem', borderRadius: '6px', fontSize: '0.9rem', outline: 'none' }}
         >
           {CHALLENGES.map(c => (
             <option key={c.id} value={c.id}>{c.title}</option>
@@ -63,25 +63,37 @@ export default function Leaderboard() {
       </div>
 
       {loading ? (
-        <div style={{ color: '#aaa' }}>Loading Leaderboard...</div>
+        <div style={{ color: 'var(--text-muted)' }}>Loading Leaderboard...</div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
           {users.length === 0 ? (
-            <p style={{ color: '#aaa', margin: 0 }}>No rankings yet. Be the first!</p>
+            <p style={{ color: 'var(--text-muted)', margin: 0 }}>No rankings yet. Be the first!</p>
           ) : (
             users.map((user, index) => (
-              <div key={user.username} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.8rem', background: index === 0 ? 'rgba(100,255,218,0.1)' : 'rgba(0,0,0,0.2)', borderRadius: '8px', border: index === 0 ? '1px solid rgba(100,255,218,0.3)' : '1px solid transparent' }}>
+              <div 
+                key={user.username} 
+                style={{ 
+                  display: 'flex', 
+                  alignItems: 'center', 
+                  justifyContent: 'space-between', 
+                  padding: '0.8rem 1rem', 
+                  background: index === 0 ? '#eff6ff' : '#ffffff', 
+                  borderRadius: '8px', 
+                  border: index === 0 ? '1px solid #bfdbfe' : '1px solid var(--border-color)',
+                  boxShadow: '0 1px 2px rgba(15,23,42,0.03)'
+                }}
+              >
                 <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                  <span style={{ color: index < 3 ? '#64ffda' : '#888', fontWeight: 'bold', width: '20px' }}>#{index + 1}</span>
+                  <span style={{ color: index < 3 ? 'var(--primary)' : 'var(--text-muted)', fontWeight: 'bold', width: '20px' }}>#{index + 1}</span>
                   <span style={{ fontSize: '1.2rem' }}>{user.avatar}</span>
-                  <span style={{ fontWeight: index === 0 ? 'bold' : 'normal' }}>{user.username}</span>
+                  <span style={{ fontWeight: index === 0 ? 700 : 500, color: 'var(--text)' }}>{user.username}</span>
                 </div>
                 <div style={{ textAlign: 'right' }}>
-                  <div style={{ color: '#64ffda', fontWeight: 'bold' }}>
+                  <div style={{ color: 'var(--primary)', fontWeight: 'bold' }}>
                     {activeTab === 'global' ? `${user.xp} XP` : `Score: ${user.score}`}
                   </div>
                   {activeTab !== 'global' && user.metrics && (
-                    <div style={{ fontSize: '0.75rem', color: '#aaa', marginTop: '0.2rem' }}>
+                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.2rem' }}>
                       {user.metrics.gateCount !== undefined && `Gates: ${user.metrics.gateCount} | `}
                       {user.metrics.depth !== undefined && `Depth: ${user.metrics.depth} | `}
                       {user.metrics.runtimeMs !== undefined && `${Math.floor(user.metrics.runtimeMs)}ms`}

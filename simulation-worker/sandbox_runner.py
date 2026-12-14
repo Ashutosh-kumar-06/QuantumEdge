@@ -4,6 +4,10 @@ import sys
 import json
 import io
 import os
+from pathlib import Path
+import tempfile
+import shutil
+import atexit
 # Import QuantumCircuit and transpile from Qiskit
 from qiskit import QuantumCircuit, transpile
 # Import the AerSimulator to simulate quantum circuits classically
@@ -43,8 +47,8 @@ def run_simulation(code, noise_model_name='ideal'):
         if qc is not None:
             try:
                 diagram = qc.draw('text')
-            except:
-                pass
+            except Exception as e:
+                return {"error": f"Circuit diagram failed: {e}", "errorType": "diagram"}
             
             gateCount = qc.size()
             depth = qc.depth()
@@ -74,8 +78,10 @@ def run_simulation(code, noise_model_name='ideal'):
                     job = simulator.run(compiled_circuit)
                     counts = job.result().get_counts()
                     runtimeMs = (time.time() - start_time) * 1000
-                except:
-                    pass
+                except Exception as e:
+                    return {"error": f"Circuit simulation failed: {e}", "errorType": "simulation"}
+        else:
+            return {"error": "No QuantumCircuit instance was created", "errorType": "runtime"}
         
         return {
             "status": "success", 
@@ -89,7 +95,7 @@ def run_simulation(code, noise_model_name='ideal'):
             }
         }
     except Exception as e:
-        return {"error": str(e)}
+        return {"error": str(e), "errorType": "runtime"}
 
 # Main entry point of the script
 if __name__ == "__main__":
@@ -102,26 +108,44 @@ if __name__ == "__main__":
         
         if not files and 'code' in payload:
             files = {main_file: payload.get('code', '')}
-    except:
+    except json.JSONDecodeError:
         files = {'main.py': payload_str}
         main_file = 'main.py'
         noise_model = 'ideal'
         
-    workspace_dir = '/tmp/workspace'
-    os.makedirs(workspace_dir, exist_ok=True)
+    workspace_dir = tempfile.mkdtemp(prefix='qe-sim-')
+    workspace = Path(workspace_dir).resolve()
+    atexit.register(shutil.rmtree, workspace, ignore_errors=True)
+    os.makedirs(workspace, exist_ok=True)
     
     for file_path, content in files.items():
+        if not file_path:
+            continue
+        candidate = Path(file_path)
+        if candidate.is_absolute():
+            raise ValueError('Absolute file paths are not allowed')
+        full_path = (workspace / candidate).resolve()
+        try:
+            full_path.relative_to(workspace)
+        except ValueError:
+            raise ValueError('File path escapes the workspace')
         if file_path.endswith('/'):
-            os.makedirs(os.path.join(workspace_dir, file_path), exist_ok=True)
+            os.makedirs(full_path, exist_ok=True)
         else:
-            full_path = os.path.join(workspace_dir, file_path)
-            os.makedirs(os.path.dirname(full_path), exist_ok=True)
-            with open(full_path, 'w') as f:
-                f.write(content)
+            os.makedirs(full_path.parent, exist_ok=True)
+            with open(full_path, 'w', encoding='utf-8') as f:
+                f.write(content or '')
                 
     sys.path.insert(0, workspace_dir)
     os.chdir(workspace_dir)
         
-    code = files.get(main_file, '')
-    res = run_simulation(code, noise_model)
-    print(json.dumps(res))
+    try:
+        if main_file not in files:
+            raise ValueError('Main file was not provided')
+        code = files.get(main_file, '') or ''
+        res = run_simulation(code, noise_model)
+        print(json.dumps(res))
+    except Exception as e:
+        print(json.dumps({"error": str(e), "errorType": "input"}))
+    finally:
+        shutil.rmtree(workspace, ignore_errors=True)

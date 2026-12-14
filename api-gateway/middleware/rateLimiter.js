@@ -1,7 +1,7 @@
 /**
  * rateLimiter.js — Redis-backed Sliding Window Rate Limiter
  * 
- * Creates Express middleware that limits requests per IP address using Redis.
+ * Creates Express middleware that limits requests per route and IP address using Redis.
  * Uses the sliding window counter pattern for accurate rate limiting.
  * 
  * Industry-standard headers:
@@ -34,26 +34,25 @@ function createRateLimiter(redisClient, options = {}) {
   const windowSec = Math.ceil(windowMs / 1000);
 
   return async (req, res, next) => {
-    // If Redis isn't connected, fail open (allow the request)
-    if (!redisClient || !redisClient.isOpen) {
-      return next();
-    }
+    const client = typeof redisClient === 'function' ? redisClient() : redisClient;
+    if (!client || !client.isOpen) return res.status(503).json({ error: 'Rate limiting service unavailable' });
 
     try {
       // Use the client IP as the rate limit key
       const ip = req.ip || req.connection.remoteAddress || 'unknown';
-      const key = `${keyPrefix}:${ip}`;
+      const routeKey = req.route?.path || req.path;
+      const key = `${keyPrefix}:${routeKey}:${ip}`;
 
       // Increment the counter for this IP
-      const current = await redisClient.incr(key);
+      const current = await client.incr(key);
 
       // If this is the first request in the window, set the expiry
       if (current === 1) {
-        await redisClient.expire(key, windowSec);
+        await client.expire(key, windowSec);
       }
 
       // Get the TTL (time-to-live) to calculate reset time
-      const ttl = await redisClient.ttl(key);
+      const ttl = await client.ttl(key);
       const resetTime = Math.ceil(Date.now() / 1000) + (ttl > 0 ? ttl : windowSec);
 
       // Set rate limit headers on every response
@@ -70,11 +69,10 @@ function createRateLimiter(redisClient, options = {}) {
         });
       }
 
-      next();
+      return next();
     } catch (err) {
-      // If Redis errors, fail open — don't block the request
       console.error('Rate limiter error:', err.message);
-      next();
+      return res.status(503).json({ error: 'Rate limiting service unavailable' });
     }
   };
 }

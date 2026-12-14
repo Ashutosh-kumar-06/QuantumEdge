@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Excalidraw } from '@excalidraw/excalidraw';
 import { Socket } from 'socket.io-client';
 
@@ -32,7 +32,7 @@ export default function SharedWhiteboard({ socket, roomId, readOnly, username }:
     };
   }, [socket, username, excalidrawAPI]);
 
-  const handleChange = (elements: readonly any[], appState: any) => {
+  const handleChange = (elements: readonly any[], _appState: any) => {
     if (isRemoteUpdateRef.current) return;
     
     // Throttle emits to avoid flooding the socket (every 100ms)

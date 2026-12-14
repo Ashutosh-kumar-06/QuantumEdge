@@ -50,3 +50,36 @@ export interface Progress {
   // (e.g., a grade from 0 to 100).
   score: number;
 }
+
+export interface DiscussionComment {
+  _id?: string;
+  author: {
+    email: string;
+    username: string;
+    avatar: string;
+  };
+  content: string;
+  upvotes: number;
+  upvotedBy?: string[];
+  createdAt: string;
+}
+
+export interface DiscussionPost {
+  _id: string;
+  title: string;
+  content: string;
+  category: string;
+  tags: string[];
+  author: {
+    email: string;
+    username: string;
+    avatar: string;
+  };
+  upvotes: number;
+  upvotedBy: string[];
+  views: number;
+  comments: DiscussionComment[];
+  pinned?: boolean;
+  createdAt: string;
+  updatedAt?: string;
+}

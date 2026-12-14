@@ -37,8 +37,8 @@ export default function AiTutorChat({ onClose, codeContext, initialFeedback }: A
 
     try {
       let token = '';
-      if (auth.currentUser) {
-        token = await auth.currentUser.getIdToken();
+      if (auth?.currentUser) {
+        token = await auth?.currentUser.getIdToken();
       }
 
       const response = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/chat`, {
