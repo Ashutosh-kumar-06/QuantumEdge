@@ -25,7 +25,12 @@ fi
 
 printf 'Preparing QuantumEdge on %s...\n' "$PRETTY_NAME"
 sudo dnf update -y
-sudo dnf install -y docker curl git
+sudo dnf install -y docker git
+if ! command -v curl >/dev/null 2>&1; then
+  # Amazon Linux 2023 ships curl-minimal by default. Installing the full curl
+  # package alongside it causes a DNF package conflict.
+  sudo dnf install -y curl-minimal
+fi
 sudo systemctl enable --now docker
 sudo usermod -aG docker ec2-user
 
