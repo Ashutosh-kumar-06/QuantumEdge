@@ -9,6 +9,7 @@ frontend/.env.*
 *.py[cod]
 coverage/
 dist/
+frontend/nginx-local/site/
 build/
 *.log
 scratch/

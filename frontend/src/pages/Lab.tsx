@@ -1044,12 +1044,6 @@ export default function Lab() {
                     {/* Terminal Tab */}
                     {activeOutputTab === 'terminal' && (
                       <div className="tour-terminal" style={{ height: '100%', fontFamily: 'monospace', whiteSpace: 'pre-wrap', padding: '1rem', background: '#0d0d0d', overflowY: 'auto' }}>
-                        {aiFeedback && (
-                          <div className="ai-feedback" style={{ marginBottom: '1rem', padding: '1rem', background: 'rgba(100,255,218,0.1)', borderLeft: '4px solid var(--primary)', borderRadius: '4px' }}>
-                            <strong style={{ color: 'var(--primary)' }}>✨ AI Reviewer:</strong>
-                            <p style={{ margin: '0.5rem 0 0 0' }}>{aiFeedback}</p>
-                          </div>
-                        )}
                         {output ? (
                           <>
                             {output.output && output.output.trim() !== '' && (

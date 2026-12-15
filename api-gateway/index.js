@@ -131,6 +131,18 @@ io.on('connection', (socket) => {
     if (socket.rooms.has(roomId) && canEditRoom(roomId)) socket.to(roomId).emit('whiteboard_update', { remoteUsername: socket.data.user.email, elements });
   });
 
+  socket.on('whiteboard_pointer', ({ roomId, pointer, button }) => {
+    if (!socket.rooms.has(roomId)) return;
+    if (!pointer || !['pointer', 'laser'].includes(pointer.tool) || !['up', 'down'].includes(button)) return;
+    if (!Number.isFinite(pointer.x) || !Number.isFinite(pointer.y)) return;
+    socket.to(roomId).emit('whiteboard_pointer', {
+      socketId: socket.id,
+      username: socket.data.user.email || socket.data.user.uid,
+      pointer: { x: pointer.x, y: pointer.y, tool: pointer.tool },
+      button,
+    });
+  });
+
   // Shared Terminal Sync
   socket.on('terminal_output', ({ roomId, output }) => {
     if (socket.rooms.has(roomId) && canEditRoom(roomId)) socket.to(roomId).emit('terminal_output', { output });

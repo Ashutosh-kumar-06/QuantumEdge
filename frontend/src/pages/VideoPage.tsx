@@ -1,6 +1,7 @@
 import { useEffect, useState, Suspense, lazy } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { io, Socket } from 'socket.io-client';
+import { ChevronDown, ChevronUp, Columns2, PanelLeftOpen, PanelRightOpen, Terminal as TerminalIcon, Video } from 'lucide-react';
 const SharedEditor = lazy(() => import('../components/SharedEditor'));
 const SharedWhiteboard = lazy(() => import('../components/SharedWhiteboard'));
 import MultiplayerVideoCall from '../components/MultiplayerVideoCall';
@@ -24,6 +25,7 @@ export default function VideoPage() {
   const [isEditorMinimized, setIsEditorMinimized] = useState(false);
   const [isPanelMinimized, setIsPanelMinimized] = useState(false);
   const [isTerminalMinimized, setIsTerminalMinimized] = useState(false);
+  const [isWorkspaceReady, setIsWorkspaceReady] = useState(false);
   const [viewMode, setViewMode] = useState<'code' | 'whiteboard'>('code');
 
   useEffect(() => {
@@ -71,6 +73,18 @@ export default function VideoPage() {
   }, [navigate]);
 
   const runSimulation = async () => {
+    if (!isWorkspaceReady) {
+      setOutput({ error: 'The shared editor is still syncing. Please wait a moment and try again.' });
+      return;
+    }
+    const submittedFiles = Object.fromEntries(
+      Object.entries(files).filter(([path, content]) => Boolean(path) && typeof content === 'string')
+    );
+    if (!submittedFiles[activeFile]?.trim()) {
+      setOutput({ error: 'The active file is empty. Add code before running the simulation.' });
+      return;
+    }
+
     setRunning(true);
     setOutput({ status: 'Executing on cluster...' });
     
@@ -80,7 +94,7 @@ export default function VideoPage() {
       const res = await fetch(`${import.meta.env.VITE_API_URL || ''}/api/simulate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, 'Idempotency-Key': crypto.randomUUID() },
-        body: JSON.stringify({ files, mainFile: activeFile, language, noiseModel })
+        body: JSON.stringify({ files: submittedFiles, mainFile: activeFile, language, noiseModel })
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || `Simulation request failed (${res.status})`);
@@ -154,8 +168,8 @@ export default function VideoPage() {
       <div style={{ display: 'flex', flex: 1, overflow: 'hidden' }}>
         
         {isEditorMinimized && (
-          <div className="glass-panel" style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', margin: '0 0.5rem' }}>
-            <button onClick={() => setIsEditorMinimized(false)} className="smooth-transition" style={{ background: 'transparent', color: 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 'bold' }}>[+] Expand Editor</button>
+          <div className="glass-panel" style={{ width: '48px', flex: '0 0 48px', padding: '0.4rem', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', margin: '0 0.5rem', borderRadius: '10px' }}>
+            <button onClick={() => setIsEditorMinimized(false)} title="Expand editor and whiteboard" aria-label="Expand editor and whiteboard" className="smooth-transition" style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '0.55rem', cursor: 'pointer' }}><PanelLeftOpen size={18} /></button>
           </div>
         )}
 
@@ -165,8 +179,8 @@ export default function VideoPage() {
             <div style={{ display: 'flex', gap: '1rem', padding: '0.5rem 1rem', background: '#f8fafc', borderBottom: '1px solid var(--border-color)', alignItems: 'center', justifyContent: 'space-between' }}>
               <div style={{ display: 'flex', gap: '1rem', alignItems: 'center' }}>
                 <div style={{ display: 'flex', background: '#e2e8f0', borderRadius: '6px', padding: '2px', overflow: 'hidden' }}>
-                  <button onClick={() => setViewMode('code')} className="smooth-transition" style={{ background: viewMode === 'code' ? 'var(--primary)' : 'transparent', color: viewMode === 'code' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.9rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}>Code</button>
-                  <button onClick={() => setViewMode('whiteboard')} className="smooth-transition" style={{ background: viewMode === 'whiteboard' ? 'var(--primary)' : 'transparent', color: viewMode === 'whiteboard' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.9rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}>Whiteboard</button>
+                  <button onClick={() => setViewMode('code')} className="smooth-transition" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: viewMode === 'code' ? 'var(--primary)' : 'transparent', color: viewMode === 'code' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.75rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}><Columns2 size={15} />Code</button>
+                  <button onClick={() => setViewMode('whiteboard')} className="smooth-transition" style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', background: viewMode === 'whiteboard' ? 'var(--primary)' : 'transparent', color: viewMode === 'whiteboard' ? '#fff' : 'var(--text-muted)', border: 'none', padding: '0.35rem 0.75rem', borderRadius: '4px', cursor: 'pointer', fontWeight: 600 }}><Columns2 size={15} />Whiteboard</button>
                 </div>
                 
                 {viewMode === 'code' && (
@@ -180,19 +194,19 @@ export default function VideoPage() {
                       <option value="depolarizing">Depolarizing Noise</option>
                       <option value="thermal">Thermal Relaxation</option>
                     </select>
-                    <button onClick={runSimulation} disabled={running || !canEdit} className="run-btn" style={{ cursor: (running || !canEdit) ? 'not-allowed' : 'pointer', opacity: (running || !canEdit) ? 0.7 : 1 }}>
-                      {running ? 'Running...' : 'Run Simulation'}
+                    <button onClick={runSimulation} disabled={running || !canEdit || !isWorkspaceReady} className="run-btn" style={{ cursor: (running || !canEdit || !isWorkspaceReady) ? 'not-allowed' : 'pointer', opacity: (running || !canEdit || !isWorkspaceReady) ? 0.7 : 1 }}>
+                      {running ? 'Running...' : !isWorkspaceReady ? 'Syncing…' : 'Run Simulation'}
                     </button>
                   </>
                 )}
               </div>
-              <button onClick={() => setIsEditorMinimized(true)} style={{ background: 'transparent', color: '#888', border: 'none', cursor: 'pointer', fontSize: '1.2rem', padding: '0 0.5rem' }}>[-]</button>
+              <button onClick={() => setIsEditorMinimized(true)} title="Minimize workspace" aria-label="Minimize workspace" style={{ display: 'grid', placeItems: 'center', background: 'transparent', color: '#64748b', border: 0, borderRadius: '6px', cursor: 'pointer', padding: '0.45rem' }}><PanelLeftOpen size={18} style={{ transform: 'rotate(180deg)' }} /></button>
             </div>
             
             <div style={{ flex: 1, minHeight: 0, position: 'relative' }}>
               <Suspense fallback={<div style={{ padding: 20, color: '#38bdf8' }}>Loading Workspace...</div>}>
                 {viewMode === 'code' ? (
-                  <SharedEditor socket={socket} roomId={socketRoomId!} readOnly={!canEdit} username={user.email} onFilesChange={setFiles} onActiveFileChange={setActiveFile} />
+                  <SharedEditor socket={socket} roomId={socketRoomId!} readOnly={!canEdit} username={user.email} onFilesChange={setFiles} onActiveFileChange={setActiveFile} onWorkspaceReady={setIsWorkspaceReady} />
                 ) : (
                   <SharedWhiteboard socket={socket} roomId={socketRoomId!} readOnly={!canEdit} username={user.email} />
                 )}
@@ -200,10 +214,10 @@ export default function VideoPage() {
             </div>
 
             {/* Compact output pane with a clear empty state and circuit results. */}
-            <div className="terminal" style={{ flex: `0 0 ${isTerminalMinimized ? '44px' : '210px'}`, minHeight: isTerminalMinimized ? '44px' : '150px', display: 'flex', flexDirection: 'column', borderTop: '1px solid #334155', background: '#0b1220', padding: 0, overflow: 'hidden', borderRadius: '0 0 16px 16px' }}>
+            {viewMode === 'code' && <div className="terminal" style={{ flex: `0 0 ${isTerminalMinimized ? '42px' : '210px'}`, minHeight: isTerminalMinimized ? '42px' : '150px', display: 'flex', flexDirection: 'column', borderTop: '1px solid #334155', background: '#0b1220', padding: 0, overflow: 'hidden', borderRadius: '0 0 16px 16px' }}>
               <div style={{ height: '44px', flex: '0 0 44px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 1rem', color: '#e2e8f0', borderBottom: isTerminalMinimized ? 'none' : '1px solid #1e293b' }}>
-                <strong style={{ fontSize: '0.85rem' }}>Terminal</strong>
-                <button onClick={() => setIsTerminalMinimized(value => !value)} aria-label={isTerminalMinimized ? 'Expand terminal' : 'Collapse terminal'} style={{ background: '#172033', color: '#cbd5e1', border: '1px solid #334155', borderRadius: '6px', padding: '0.25rem 0.55rem', cursor: 'pointer' }}>{isTerminalMinimized ? 'Expand' : 'Collapse'}</button>
+                <strong style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.85rem' }}><TerminalIcon size={16} />Terminal</strong>
+                <button onClick={() => setIsTerminalMinimized(value => !value)} title={isTerminalMinimized ? 'Expand terminal' : 'Minimize terminal'} aria-label={isTerminalMinimized ? 'Expand terminal' : 'Minimize terminal'} style={{ display: 'grid', placeItems: 'center', background: '#172033', color: '#cbd5e1', border: '1px solid #334155', borderRadius: '6px', padding: '0.3rem', cursor: 'pointer' }}>{isTerminalMinimized ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</button>
               </div>
               {!isTerminalMinimized && (
                 <div style={{ flex: 1, minHeight: 0, padding: '0.75rem 1rem', overflowY: 'auto', color: '#cbd5e1', fontSize: '0.85rem' }}>
@@ -215,13 +229,13 @@ export default function VideoPage() {
                   {output?.diagram && <pre style={{ margin: 0, color: '#a5b4fc', whiteSpace: 'pre-wrap', overflowX: 'auto' }}>{output.diagram}</pre>}
                 </div>
               )}
-            </div>
+            </div>}
           </div>
         )}
 
         {isPanelMinimized && (
-          <div className="glass-panel" style={{ padding: '0.5rem', display: 'flex', alignItems: 'center', margin: '0 0.5rem' }}>
-            <button onClick={() => setIsPanelMinimized(false)} className="smooth-transition" style={{ background: 'transparent', color: 'var(--primary-color)', border: 'none', cursor: 'pointer', fontWeight: 'bold', writingMode: 'vertical-rl', transform: 'rotate(180deg)' }}>[+] Video Call</button>
+          <div className="glass-panel" style={{ width: '48px', flex: '0 0 48px', padding: '0.4rem', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', margin: '0 0.5rem', borderRadius: '10px' }}>
+            <button onClick={() => setIsPanelMinimized(false)} title="Expand video call" aria-label="Expand video call" className="smooth-transition" style={{ background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '0.55rem', cursor: 'pointer' }}><Video size={18} /></button>
           </div>
         )}
 
@@ -230,7 +244,7 @@ export default function VideoPage() {
             <div className="glass-panel" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', margin: '0 0.5rem 0 0' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', padding: '1rem', background: 'rgba(0,0,0,0.4)', alignItems: 'center', borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
                 <h3 style={{ margin: 0, fontSize: '1rem' }}>Video Call</h3>
-                <button onClick={() => setIsPanelMinimized(true)} style={{ background: 'transparent', color: '#888', border: 'none', cursor: 'pointer', fontSize: '1.2rem' }}>[-]</button>
+                <button onClick={() => setIsPanelMinimized(true)} title="Minimize video call" aria-label="Minimize video call" style={{ display: 'grid', placeItems: 'center', background: 'transparent', color: '#64748b', border: 0, borderRadius: '6px', cursor: 'pointer', padding: '0.45rem' }}><PanelRightOpen size={18} style={{ transform: 'rotate(180deg)' }} /></button>
               </div>
             <div style={{ flex: 1, position: 'relative' }}>
               <MultiplayerVideoCall 

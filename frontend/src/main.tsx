@@ -2,6 +2,7 @@ import { StrictMode, Component } from 'react'
 import type { ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+import '@excalidraw/excalidraw/index.css'
 import App from './App.tsx'
 import { BrowserRouter } from 'react-router-dom'
 

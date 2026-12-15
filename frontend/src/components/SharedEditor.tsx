@@ -13,9 +13,10 @@ interface SharedEditorProps {
   username: string;
   onFilesChange?: (files: { [path: string]: string }) => void;
   onActiveFileChange?: (file: string) => void;
+  onWorkspaceReady?: (ready: boolean) => void;
 }
 
-export default function SharedEditor({ roomId, readOnly, username, onFilesChange, onActiveFileChange }: SharedEditorProps) {
+export default function SharedEditor({ roomId, readOnly, username, onFilesChange, onActiveFileChange, onWorkspaceReady }: SharedEditorProps) {
   const editorRef = useRef<any>(null);
   const ydocRef = useRef<Y.Doc | null>(null);
   const providerRef = useRef<WebsocketProvider | null>(null);
@@ -50,14 +51,23 @@ export default function SharedEditor({ roomId, readOnly, username, onFilesChange
     });
 
     const filesMeta = ydoc.getMap('files_meta');
+
+    const notifyCurrentFiles = () => notifyFilesChange(ydoc, filesMeta as any);
+    ydoc.on('update', notifyCurrentFiles);
     
-    // Initialize if empty
-    provider.on('sync', (isSynced: boolean) => {
-      if (isSynced && Array.from(filesMeta.keys()).length === 0) {
+    // Initialize if empty. Check `synced` after registering too, because a
+    // fast local connection can complete before React attaches the listener.
+    const handleSync = (isSynced: boolean) => {
+      if (!isSynced) return;
+      if (Array.from(filesMeta.keys()).length === 0) {
         filesMeta.set('main.py', true);
         ydoc.getText('main.py').insert(0, '// Write your code here!\n');
       }
-    });
+      notifyCurrentFiles();
+      onWorkspaceReady?.(true);
+    };
+    provider.on('sync', handleSync);
+    if (provider.synced) handleSync(true);
 
     filesMeta.observe(() => {
       const newList: { [path: string]: string } = {};
@@ -69,11 +79,14 @@ export default function SharedEditor({ roomId, readOnly, username, onFilesChange
     });
 
     return () => {
+      onWorkspaceReady?.(false);
+      ydoc.off('update', notifyCurrentFiles);
+      provider.off('sync', handleSync);
       bindingRef.current?.destroy();
       provider.destroy();
       ydoc.destroy();
     };
-  }, [roomId, username]);
+  }, [roomId, username, onFilesChange, onWorkspaceReady]);
 
   // Handle active file changing
   useEffect(() => {

@@ -1,5 +1,9 @@
 const { GoogleGenAI } = require('@google/genai');
 
+// Gemini 2.5 Flash is no longer available to this project. Keep the model
+// configurable for future migrations while using Google's recommended model.
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+
 async function getQuantumCodeReview(code, expectedOutput, actualErrorOrOutput) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -33,7 +37,7 @@ Your Task:
 
   try {
     const response = await ai.models.generateContent({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL,
       contents: prompt,
     });
     return response.text;
@@ -76,7 +80,7 @@ Keep your responses helpful, beginner-friendly, under 150 words, and DO NOT give
 
   try {
     const chat = ai.chats.create({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL,
       config: {
         systemInstruction: systemPrompt,
       },
@@ -107,7 +111,7 @@ ${codeContext}`;
 
   try {
     const responseStream = await ai.models.generateContentStream({
-      model: 'gemini-2.5-flash',
+      model: GEMINI_MODEL,
       contents: prompt,
     });
     for await (const chunk of responseStream) {

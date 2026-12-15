@@ -11,8 +11,9 @@ const ProjectSchema = new mongoose.Schema({
     required: false
   },
   files: {
-    type: Map,
-    of: String,
+    // Keep paths such as `main.py` intact. Mongoose Map keys reject dots,
+    // which are valid and common in filenames.
+    type: mongoose.Schema.Types.Mixed,
     default: {}
   },
   language: {
